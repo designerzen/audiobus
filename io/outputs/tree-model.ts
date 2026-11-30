@@ -5,6 +5,7 @@ export interface TreePoint {
 	x: number
 	y: number
 }
+
 export interface TreeBranch {
 	id: number
 	key: string
@@ -16,73 +17,104 @@ export interface TreeBranch {
 	releaseY?: number
 	/** Where the branch leaves its parent branch, or the trunk. */
 	origin: TreePoint
-	/** The lane the branch grows up vertically once its arc is complete. */
+	/** The lane X coordinate the branch grows up vertically once its arc is complete. */
 	targetX: number
-	/** Height of the curved fork. Zero when the branch carries a released stem onwards. */
+	/** Height of the curved fork from origin.y to the start of the vertical stem. */
 	arc: number
-	/** Lowest height the tip may stop at, so short notes stay visible and forks stay attached. */
+	/** Lowest height the tip may stop at, so short notes complete their arc and child forks stay attached. */
 	floor: number
 	side: number
 	lane: number
-	/** Whether sub-branches prefer lanes away from (1) or towards (-1) the trunk. */
+	/** Preferred direction for chord progression weaving: away from (1) or towards (-1) the trunk. */
 	direction: number
 	parent?: TreeBranch
-	/** A chord progression carries the released root of the previous chord onwards. */
-	continues?: TreeBranch
-	continuedBy?: TreeBranch
-	/** The branch that used this lane before, restored if the chord is rearranged. */
+	/** The branch that occupied this lane before, restored if the current chord is rearranged. */
 	under?: TreeBranch
 }
 
 export const TREE_SPEED = 42
-/** The trunk's leading shoot stays this far above the branch tips. */
-export const TREE_TRUNK_LEAD = 16
+/** The trunk's leading shoot stays this far above the growing branch tips. */
+export const TREE_TRUNK_LEAD = 22
+export const LEAF_OPEN_DURATION = 0.28
 const GROUP_WINDOW = 0.055
-/** A chord released this recently is still carried onwards by the next chord. */
-const LEGATO = 0.2
-const LANE_WIDTH = 22
-const TRUNK_GAP = 30
-const FORK_STEP = 12
-/** Each onset makes the whole tree surge, so a new chord unfurls at once. */
-const SPURT = 0.3
+const BASE_LANE_WIDTH = 24
+const BASE_TRUNK_GAP = 30
+const FORK_STEP = 14
+/** Maximum consecutive overlapping chords chained on one side before rebalancing across the trunk. */
+const MAX_PROGRESSION_CHAIN = 3
 
-const arcHeight = (distance: number): number => Math.min(72, 14 + Math.abs(distance) * 0.6)
+const arcHeight = (distance: number): number => Math.min(56, 14 + Math.abs(distance) * 0.48)
+
+/** Cubic Bezier horizontal progress (control points 0, 0, 1, 1): vertical tangents at both ends. */
 export const forkX = (u: number): number => u * u * (3 - 2 * u)
+
+/** Cubic Bezier vertical progress (control points 0, 0.45, 0.55, 1): smooth, sweeping botanical arch. */
 export const forkY = (u: number): number => {
 	const v = 1 - u
-	return 3 * v * v * u * 0.3 + 3 * v * u * u * 0.35 + u * u * u
+	return 3 * v * v * u * 0.45 + 3 * v * u * u * 0.55 + u * u * u
 }
 
-/** A point on the fork: it leaves the parent along its direction, swings out, and
- * arrives in its lane already vertical. There are no corners anywhere on the path. */
+/** Exact analytical inverse of forkX(u) = frac for frac in [0, 1]. */
+function inverseForkX(frac: number): number {
+	const clamped = Math.max(0, Math.min(1, frac))
+	return 0.5 - Math.sin(Math.asin(1 - 2 * clamped) / 3)
+}
+
+/** A point on the curved fork for u in [0, 1]. Leaves parent vertically and arrives vertically in its lane. */
 export function branchArcPoint(branch: TreeBranch, u: number): TreePoint {
 	return {
 		x: branch.origin.x + (branch.targetX - branch.origin.x) * forkX(u),
 		y: branch.origin.y + branch.arc * forkY(u)
 	}
 }
-export function branchPathPoint(branch: TreeBranch, height: number): TreePoint {
-	if (height >= branch.arc) {
-		return { x: branch.targetX, y: branch.origin.y + Math.max(0, height) }
+
+/** Solve the Bezier parameter u in [0, 1] where forkY(u) * arc equals height. */
+export function branchArcU(branch: TreeBranch, height: number): number {
+	if (branch.arc <= 0 || height >= branch.arc) {
+		return 1
 	}
-	let low = 0,
-		high = 1
-	for (let step = 0; step < 20; step++) {
-		const middle = (low + high) / 2
+	if (height <= 0) {
+		return 0
+	}
+	let low = 0
+	let high = 1
+	for (let step = 0; step < 18; step++) {
+		const middle = (low + high) * 0.5
 		if (forkY(middle) * branch.arc < height) {
 			low = middle
 		} else {
 			high = middle
 		}
 	}
-	return branchArcPoint(branch, Math.max(0, height) <= 0 ? 0 : (low + high) / 2)
+	return (low + high) * 0.5
 }
+
+export function branchPathPoint(branch: TreeBranch, height: number): TreePoint {
+	if (height >= branch.arc) {
+		return { x: branch.targetX, y: branch.origin.y + Math.max(0, height) }
+	}
+	return branchArcPoint(branch, branchArcU(branch, height))
+}
+
 /** The height a branch stops at. A held branch has no limit yet. */
 export function branchLimit(branch: TreeBranch): number {
 	return branch.end === undefined ? Infinity : Math.max(branch.releaseY ?? 0, branch.floor)
 }
+
+export function branchRadius(velocity: number): number {
+	return 0.9 + (velocity / 127) * 3.8
+}
+
 export function leafLength(branch: TreeBranch): number {
-	return 10 + (branch.velocity / 127) * 14
+	return 13 + (branch.velocity / 127) * 16
+}
+
+export function trunkRadiusAt(y: number, trunkHeight: number): number {
+	const maturity = Math.min(1, trunkHeight / 220)
+	const base = 4.6 + maturity * (2.6 + Math.min(3.2, Math.log1p(trunkHeight / 300) * 1.15))
+	const tip = 4.2
+	const t = trunkHeight > 0 ? Math.max(0, Math.min(1, y / trunkHeight)) : 0
+	return base + (tip - base) * t
 }
 
 export class TreeModel {
@@ -93,39 +125,54 @@ export class TreeModel {
 	private serial = 0
 	private side = -1
 	private sideBefore = -1
+	private sideChainDepth = 0
+	private sideChainDepthBefore = 0
+	private catchupY = 0
+	private catchupYBefore = 0
 	private group: TreeBranch[] = []
 	private groupAt = -Infinity
 	private groupY = 0
 	private groupOffset = 0
-	private root?: TreeBranch
 	private previous: TreeBranch[] = []
-	private previousRoot?: TreeBranch
-	/** The newest branch in each lane, indexed by lane number, for the left and right side. */
+	/** The newest branch in each lane, indexed by lane number (1-based), for left (0) and right (1). */
 	private lanes: Array<Array<TreeBranch | undefined>> = [[], []]
-	private spurtAt: number[] = []
-	private spurtSize: number[] = []
-	private spurtSum: number[] = []
 
-	/** Height of the growing tips: steady growth plus a surge for every onset. */
+	/** Height of the growing tree: proportional to musical time, with catch-up only if rapid notes must lift over fresh leaves. */
 	heightAt = (time: number): number => {
 		if (this.started === undefined) {
 			return 0
 		}
-		let y = Math.max(0, time - this.started) * TREE_SPEED,
-			index = this.spurtAt.length - 1
-		for (; index >= 0 && time - this.spurtAt[index] < SPURT; index--) {
-			const progress = (time - this.spurtAt[index]) / SPURT
-			if (progress > 0) {
-				y += this.spurtSize[index] * (1 - (1 - progress) ** 3)
-			}
-		}
-		return index < 0 ? y : y + this.spurtSum[index] + this.spurtSize[index]
+		return Math.max(0, time - this.started) * TREE_SPEED + this.catchupY
 	}
+
 	tipY(branch: TreeBranch, time: number): number {
 		return Math.max(branch.origin.y, Math.min(branchLimit(branch), this.heightAt(time)))
 	}
+
 	tip(branch: TreeBranch, time: number): TreePoint {
 		return branchPathPoint(branch, this.tipY(branch, time) - branch.origin.y)
+	}
+
+	/** Time at which a released branch's tip reaches its final limit and begins unfurling its leaf. */
+	finishTime(branch: TreeBranch): number {
+		if (branch.end === undefined || this.started === undefined) {
+			return Infinity
+		}
+		return Math.max(
+			branch.end,
+			this.started + (branchLimit(branch) - this.catchupY) / TREE_SPEED
+		)
+	}
+
+	/** True once a branch is released, no longer in the mutable chord window, and its leaf is fully open. */
+	isFinalized(branch: TreeBranch, time: number): boolean {
+		if (branch.end === undefined) {
+			return false
+		}
+		if (this.group.includes(branch) && time - this.groupAt <= GROUP_WINDOW) {
+			return false
+		}
+		return time >= this.finishTime(branch) + LEAF_OPEN_DURATION
 	}
 
 	noteOn(note: number, velocity: number, channel: number, now: number): void {
@@ -143,17 +190,15 @@ export class TreeModel {
 			!this.group.some((branch) => branch.end === undefined)
 		) {
 			const gap = Number.isFinite(this.groupAt) ? Math.max(0, now - this.groupAt) : 0.25
-			// Onsets close together sit slightly tighter than those after a pause.
-			this.groupOffset = (0.5 - Math.exp(-gap / 0.4)) * 6
+			// Onsets close together cluster slightly tighter; longer gaps breathe naturally while staying compact.
+			this.groupOffset = (0.5 - Math.exp(-gap / 0.45)) * 5.6
 			this.previous = this.group
-			this.previousRoot = this.root
 			this.group = []
 			this.groupAt = now
 			this.groupY = this.heightAt(now)
 			this.sideBefore = this.side
-			this.spurtSum.push((this.spurtSum.at(-1) ?? 0) + (this.spurtSize.at(-1) ?? 0))
-			this.spurtAt.push(now)
-			this.spurtSize.push(0)
+			this.sideChainDepthBefore = this.sideChainDepth
+			this.catchupYBefore = this.catchupY
 		}
 		const branch: TreeBranch = {
 			id: this.serial++,
@@ -178,10 +223,12 @@ export class TreeModel {
 	private lanesOf(side: number): Array<TreeBranch | undefined> {
 		return this.lanes[side < 0 ? 0 : 1]
 	}
-	/** The height above which a lane is free again, leaf included. */
+
+	/** The height above which a lane is completely free again, leaf and margin included. */
 	private top(branch?: TreeBranch): number {
-		return branch ? branchLimit(branch) + leafLength(branch) + 6 : -Infinity
+		return branch ? branchLimit(branch) + leafLength(branch) + 8 : -Infinity
 	}
+
 	private occupy(branch: TreeBranch, side: number, lane: number): void {
 		const lanes = this.lanesOf(side)
 		branch.side = side
@@ -189,15 +236,17 @@ export class TreeModel {
 		branch.under = lanes[lane]
 		lanes[lane] = branch
 	}
+
 	private laneX(side: number, lane: number): number {
-		return side * (TRUNK_GAP + (lane - 1) * LANE_WIDTH + this.groupOffset)
+		return side * (BASE_TRUNK_GAP + (lane - 1) * BASE_LANE_WIDTH + this.groupOffset)
 	}
 
 	private live(side: number, lane: number): boolean {
 		const branch = this.lanesOf(side)[lane]
 		return branch !== undefined && branch.end === undefined
 	}
-	/** The growing branch furthest from the trunk: nothing beyond it can be crossed. */
+
+	/** The growing branch furthest from the trunk on a side: nothing beyond it can be crossed. */
 	private outermost(side: number): TreeBranch | undefined {
 		const lanes = this.lanesOf(side)
 		for (let lane = lanes.length - 1; lane >= 1; lane--) {
@@ -205,170 +254,272 @@ export class TreeModel {
 				return lanes[lane]
 			}
 		}
+		return undefined
 	}
-	/** Fork a branch from its parent into a lane, no lower than `base` and clear
-	 * of the leaf of whatever grew in that lane before. */
+
+	/** Compute the minimum origin.y so an arc from fromX to targetLane clears every crossed and target lane.
+	 * Returns Infinity if any lane along the arc is currently live (still growing). */
+	private clearanceY(
+		side: number,
+		fromX: number,
+		fromLane: number,
+		targetLane: number,
+		arc: number
+	): number {
+		const lanes = this.lanesOf(side)
+		const targetX = this.laneX(side, targetLane)
+		const span = targetX - fromX
+		const lowLane = Math.min(fromLane, targetLane)
+		const highLane = Math.max(fromLane, targetLane)
+		let required = -Infinity
+		for (let lane = Math.max(1, lowLane); lane <= highLane; lane++) {
+			if (lane === fromLane) {
+				continue
+			}
+			const existing = lanes[lane]
+			if (!existing) {
+				continue
+			}
+			if (existing.end === undefined) {
+				return Infinity
+			}
+			const existingTop = this.top(existing)
+			if (lane === targetLane) {
+				required = Math.max(required, existingTop - arc * 0.5)
+			} else if (Math.abs(span) > 0.001) {
+				const frac = (existing.targetX - fromX) / span
+				if (frac > 0 && frac < 1) {
+					const uCross = inverseForkX(frac)
+					const uSafe = Math.max(0.05, uCross - 0.14)
+					required = Math.max(required, existingTop - arc * forkY(uSafe))
+				}
+			}
+		}
+		return required
+	}
+
+	/** Fork a branch from an active parent into a target lane, strictly clear of every stem and leaf. */
 	private fork(branch: TreeBranch, parent: TreeBranch, lane: number, base: number): number {
-		const side = parent.side,
-			targetX = this.laneX(side, lane),
-			arc = arcHeight(targetX - parent.targetX)
-		const y = Math.max(
-			base,
-			parent.origin.y + (parent.arc ? parent.arc * 0.7 : 6),
-			this.top(this.lanesOf(side)[lane]) - arc / 2
-		)
+		const side = parent.side
+		const targetX = this.laneX(side, lane)
+		const inward = lane < parent.lane
+		// Wait until the parent is nearly vertical before forking so crotch fillets sit flush on the stem.
+		const parentMinY = parent.origin.y + (parent.arc ? parent.arc * (inward ? 1.0 : 0.92) : 6)
+		const estimateX = branchPathPoint(parent, Math.max(base, parentMinY) - parent.origin.y).x
+		const arc = arcHeight(targetX - estimateX)
+		const clearY = this.clearanceY(side, estimateX, parent.lane, lane, arc)
+		const y = Math.max(base, parentMinY, clearY < Infinity ? clearY : base)
+		const originX = branchPathPoint(parent, y - parent.origin.y).x
+		const finalArc = arcHeight(targetX - originX)
 		branch.parent = parent
-		branch.origin = { x: branchPathPoint(parent, y - parent.origin.y).x, y }
+		branch.origin = { x: originX, y }
 		branch.targetX = targetX
-		branch.arc = arc
-		branch.floor = y + arc
-		parent.floor = Math.max(parent.floor, y + 8)
+		branch.arc = finalArc
+		branch.floor = y + finalArc
+		parent.floor = Math.max(parent.floor, y + 10)
 		this.occupy(branch, side, lane)
 		return y
 	}
 
-	/** Lay out the current chord. Notes of one chord arrive one at a time, so the
-	 * chord is laid out again from scratch whenever another note joins it. */
+	/** Choose the highest-symmetry trunk-attached root lane for a chord of size `count` on `side`. */
+	private chooseTrunkRootLane(
+		side: number,
+		count: number,
+		y: number
+	): { lane: number; originY: number } | undefined {
+		// 1-2 notes take lane 1; 3-4 notes center in lane 2 (1 inner + 1-2 outer); 5+ center in lane 3.
+		const desired = count >= 3 ? Math.min(3, 1 + Math.floor((count - 1) / 2)) : 1
+		for (let lane = desired; lane >= 1; lane--) {
+			const targetX = this.laneX(side, lane)
+			const arc = arcHeight(targetX)
+			const clear = this.clearanceY(side, 0, 0, lane, arc)
+			if (clear === Infinity) {
+				continue
+			}
+			// Prefer a centered root only if it doesn't force a large vertical lift past old leaves.
+			if (lane > 1 && clear > y + 14) {
+				continue
+			}
+			if (clear <= y + 16) {
+				return { lane, originY: Math.max(y, clear) }
+			}
+		}
+		return undefined
+	}
+
+	/** Lay out the current note or chord. Notes of one chord arrive over GROUP_WINDOW,
+	 * so the active group is laid out cleanly from scratch whenever another note joins it. */
 	private arrange(): void {
-		const group = this.group,
-			y = this.groupY
+		const group = this.group
+		const y = this.groupY
 		for (const branch of group) {
 			const lanes = this.lanesOf(branch.side)
 			if (lanes[branch.lane] === branch) {
 				lanes[branch.lane] = branch.under
 			}
-			if (branch.continues) {
-				branch.continues.continuedBy = undefined
-			}
-			branch.under = branch.continues = branch.parent = undefined
+			branch.under = branch.parent = undefined
 		}
 		const rootPitch =
 			describeChord(group.map((branch) => branch.note)).root ?? this.harmony?.root
-		const root = (this.root =
+		const root =
 			group.find((branch) => branch.note % 12 === rootPitch) ??
-			group.reduce((a, b) => (a.note < b.note ? a : b)))
+			group.reduce((a, b) => (a.note < b.note ? a : b))
 		const progression = group.length > 1 && this.previous.length > 1
-		const held = this.previous.filter((branch) => branch.end === undefined)
-		const last = this.previousRoot
+		const heldPrevious = this.previous.filter((branch) => branch.end === undefined)
 		this.side = this.sideBefore
+		this.sideChainDepth = this.sideChainDepthBefore
 		root.direction = 1
-		if (progression && held.length) {
-			// The previous chord still sounds: fork from it, weaving back into the
-			// lanes of older, finished chords when there is room, else outwards.
-			const side = held[0].side
-			const inner = held.reduce((a, b) => (a.lane < b.lane ? a : b))
-			let inward = inner.lane - group.length >= 1
-			for (let lane = inner.lane - 1; inward && lane >= inner.lane - group.length; lane--) {
-				inward = !this.live(side, lane)
-			}
-			const parent = inward ? inner : this.outermost(side)!
-			root.direction = inward ? -1 : 1
-			this.fork(root, parent, parent.lane + root.direction, y - 6)
-		} else if (
+
+		const preferredSide = -this.sideBefore
+		const oppositeOpen = this.chooseTrunkRootLane(preferredSide, group.length, y) !== undefined
+
+		if (
 			progression &&
-			last?.end !== undefined &&
-			this.groupAt - last.end <= LEGATO &&
-			this.lanesOf(last.side)[last.lane] === last
+			heldPrevious.length > 0 &&
+			(this.sideChainDepthBefore < MAX_PROGRESSION_CHAIN || !oppositeOpen)
 		) {
-			// The previous chord has just been released: its root stem carries on.
-			last.continuedBy = root
-			root.continues = last
-			root.direction = last.direction
-			root.origin = { x: last.targetX, y: branchLimit(last) }
-			root.targetX = last.targetX
-			root.arc = 0
-			root.floor = root.origin.y + 8
-			this.occupy(root, last.side, last.lane)
+			// Overlapping chord progression: fork from an active branch of the previous chord
+			// (never from a finished branch) and weave back into vacated inner lanes to interlock.
+			const side = heldPrevious[0].side
+			const inner = heldPrevious.reduce((a, b) => (a.lane < b.lane ? a : b))
+			const freeInner: number[] = []
+			for (let lane = inner.lane - 1; lane >= 1 && !this.live(side, lane); lane--) {
+				freeInner.push(lane)
+			}
+			const weaveInward = freeInner.length >= 1
+			const anchor = weaveInward ? inner : this.outermost(side)!
+			const targetLane = anchor.lane + (weaveInward ? -1 : 1)
+			root.direction = weaveInward ? -1 : 1
+			this.side = side
+			this.sideChainDepth = this.sideChainDepthBefore + 1
+			this.fork(root, anchor, targetLane, y)
 		} else {
-			// A new bough from the trunk, on alternating sides. When a growing
-			// branch is in the way on both sides, fork from the outermost one
-			// instead: a new branch never crosses one that is still growing.
-			const preferred = -this.sideBefore
-			const reach = (side: number) =>
-				this.top(this.lanesOf(side)[1]) - arcHeight(this.laneX(side, 1)) / 2
-			let side = [preferred, -preferred].find((side) => reach(side) <= y + 12)
-			if (side === undefined) {
-				const a = this.outermost(preferred),
-					b = this.outermost(-preferred)
+			// Start a balanced new bough from the trunk on alternating sides.
+			// If both sides are occupied by still-growing stems, fork from the less crowded outermost live branch.
+			let placed = false
+			for (const candidateSide of [preferredSide, -preferredSide]) {
+				const slot = this.chooseTrunkRootLane(candidateSide, group.length, y)
+				if (slot) {
+					this.side = candidateSide
+					this.sideChainDepth = 0
+					root.origin = { x: 0, y: slot.originY }
+					root.targetX = this.laneX(candidateSide, slot.lane)
+					root.arc = arcHeight(root.targetX)
+					root.floor = root.origin.y + root.arc
+					this.occupy(root, candidateSide, slot.lane)
+					placed = true
+					break
+				}
+			}
+			if (!placed) {
+				const a = this.outermost(preferredSide)
+				const b = this.outermost(-preferredSide)
 				const parent = a && b ? (a.lane <= b.lane ? a : b) : (a ?? b)
 				if (parent) {
 					this.side = parent.side
-					this.fork(root, parent, parent.lane + 1, y - 6)
+					this.sideChainDepth = 0
+					this.fork(root, parent, parent.lane + 1, y)
 				} else {
-					side = preferred
+					// Both sides had tall recent leaves above y + 16; lift lane 1 cleanly above them.
+					const side = preferredSide
+					const targetX = this.laneX(side, 1)
+					const arc = arcHeight(targetX)
+					const clear = this.clearanceY(side, 0, 0, 1, arc)
+					this.side = side
+					this.sideChainDepth = 0
+					root.origin = { x: 0, y: Math.max(y, clear < Infinity ? clear : y) }
+					root.targetX = targetX
+					root.arc = arc
+					root.floor = root.origin.y + arc
+					this.occupy(root, side, 1)
 				}
 			}
-			if (side !== undefined) {
-				this.side = side
-				root.origin = { x: 0, y: Math.max(y, Math.min(y + 12, reach(side))) }
-				root.targetX = this.laneX(side, 1)
-				root.arc = arcHeight(root.targetX)
-				root.floor = root.origin.y + root.arc
-				this.occupy(root, side, 1)
-			}
+		}
+		this.catchupY = this.catchupYBefore + Math.max(0, root.origin.y - y)
+
+		// Arrange chord sub-branches symmetrically around their root (using both inward and outward
+		// free lanes when available), with furthest siblings forking lowest so arcs nest cleanly.
+		const children = group.filter((branch) => branch !== root).sort((a, b) => a.note - b.note)
+		const side = root.side
+		const inwardLanes: number[] = []
+		const outwardLanes: number[] = []
+		for (let lane = root.lane - 1; lane >= 1 && !this.live(side, lane); lane--) {
+			inwardLanes.push(lane)
+		}
+		for (
+			let lane = root.lane + 1;
+			outwardLanes.length < children.length && !this.live(side, lane);
+			lane++
+		) {
+			outwardLanes.push(lane)
 		}
 
-		// Sub-branches take the free lanes next to their root. The furthest forks
-		// lowest, so no fork ever has to cross a sibling.
-		const children = group.filter((branch) => branch !== root).sort((a, b) => a.note - b.note)
-		const side = root.side,
-			chosen: number[] = []
-		for (const direction of [root.direction, -root.direction]) {
-			for (
-				let lane = root.lane + direction;
-				chosen.length < children.length && lane >= 1 && !this.live(side, lane);
-				lane += direction
-			) {
-				chosen.push(lane)
-			}
+		// Assign lower notes to inward lanes (when centered or weaving inward) and upper notes outward.
+		const chosen: number[] = []
+		const innerBudget =
+			root.direction < 0
+				? Math.min(inwardLanes.length, children.length)
+				: Math.min(inwardLanes.length, Math.floor(children.length / 2))
+		for (let i = 0; i < innerBudget; i++) {
+			chosen.push(inwardLanes[i])
 		}
-		const next = [0, 0]
+		for (let i = 0; chosen.length < children.length && i < outwardLanes.length; i++) {
+			chosen.push(outwardLanes[i])
+		}
+		for (let i = innerBudget; chosen.length < children.length && i < inwardLanes.length; i++) {
+			chosen.push(inwardLanes[i])
+		}
+
+		// Sort chosen lanes so lower pitches sit closer to the trunk and higher pitches sit further out,
+		// then fork furthest-first on each side of the root so curves nest without crossing.
+		chosen.sort((a, b) => a - b)
+		const nextBase = [0, 0]
 		const order = chosen
 			.map((_, index) => index)
 			.sort((a, b) => Math.abs(chosen[b] - root.lane) - Math.abs(chosen[a] - root.lane))
 		for (const index of order) {
-			const outward = Number(chosen[index] > root.lane)
-			next[outward] =
-				this.fork(children[index], root, chosen[index], next[outward]) + FORK_STEP
+			const lane = chosen[index]
+			const outward = Number(lane > root.lane)
+			nextBase[outward] =
+				this.fork(children[index], root, lane, nextBase[outward]) + FORK_STEP
 		}
-		// With no free lane left beside the root, the rest fork beyond whatever
-		// is still growing on this side.
+
+		// If dense live polyphony blocked lanes beside the root, attach remaining chord notes beyond the outermost live stem.
 		for (const child of children.slice(chosen.length)) {
 			const parent = this.outermost(side)
 			this.fork(
 				child,
 				parent ?? root,
 				parent ? parent.lane + 1 : this.lanesOf(side).length,
-				y - 6
+				y
 			)
 		}
-		let highest = 0
 		for (const branch of group) {
 			branch.direction = root.direction
-			highest = Math.max(highest, branch.floor)
 		}
-		const spurt = this.spurtSize.length - 1
-		this.spurtSize[spurt] = Math.max(this.spurtSize[spurt], 14, (highest - y) * 0.7)
 	}
 
 	noteOff(note: number, channel: number, now: number): void {
-		const key = `${channel}:${note}`,
-			branch = this.held.get(key)
+		const key = `${channel}:${note}`
+		const branch = this.held.get(key)
 		if (branch) {
 			this.release(branch, now)
 			this.held.delete(key)
 		}
 	}
+
 	allNotesOff(now: number): void {
 		for (const branch of this.held.values()) {
 			this.release(branch, now)
 		}
 		this.held.clear()
 	}
+
 	private release(branch: TreeBranch, now: number): void {
 		branch.end = Math.max(branch.start, now)
 		branch.releaseY = this.heightAt(branch.end)
 	}
+
 	reset(): void {
 		this.branches.length = 0
 		this.held.clear()
@@ -378,13 +529,10 @@ export class TreeModel {
 		this.groupAt = -Infinity
 		this.groupY = 0
 		this.groupOffset = 0
-		this.root = undefined
 		this.previous = []
-		this.previousRoot = undefined
 		this.side = this.sideBefore = -1
+		this.sideChainDepth = this.sideChainDepthBefore = 0
+		this.catchupY = this.catchupYBefore = 0
 		this.lanes = [[], []]
-		this.spurtAt = []
-		this.spurtSize = []
-		this.spurtSum = []
 	}
 }
