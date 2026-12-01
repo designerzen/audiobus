@@ -91,11 +91,15 @@ export default class OutputEquations extends PhotoSynthOutput<EquationSettings> 
 		return panel
 	}
 	/** Draws the selected cycle, with a live scope of the output over it while notes sound */
-	private createPlot(signal: AbortSignal): HTMLCanvasElement {
+	private createPlot(signal: AbortSignal): HTMLElement {
+		const wrapper = document.createElement("div")
+		wrapper.style.cssText =
+			"position:relative;inline-size:100%;block-size:8rem;overflow:hidden"
 		const canvas = document.createElement("canvas")
 		canvas.setAttribute("role", "img")
 		canvas.style.cssText =
-			"display:block;inline-size:100%;block-size:8rem;color:var(--col-accent, currentColor)"
+			"position:absolute;inset:0;display:block;inline-size:100%;block-size:100%;color:var(--col-accent, currentColor)"
+		wrapper.append(canvas)
 		const context = canvas.getContext("2d")!
 		this.analyser = this.context.createAnalyser()
 		this.analyser.fftSize = 2048
@@ -113,8 +117,11 @@ export default class OutputEquations extends PhotoSynthOutput<EquationSettings> 
 				canvas.setAttribute("aria-label", EQUATION_WAVES[equation].title + " waveform")
 			}
 			const ratio = devicePixelRatio || 1
-			const width = Math.round(canvas.clientWidth * ratio)
-			const height = Math.round(canvas.clientHeight * ratio)
+			const width = Math.round(wrapper.clientWidth * ratio)
+			const height = Math.round(wrapper.clientHeight * ratio)
+			if (!width || !height) {
+				return
+			}
 			if (canvas.width !== width || canvas.height !== height) {
 				canvas.width = width
 				canvas.height = height
@@ -137,7 +144,7 @@ export default class OutputEquations extends PhotoSynthOutput<EquationSettings> 
 			this.output.disconnect(this.analyser!)
 			this.analyser = undefined
 		})
-		return canvas
+		return wrapper
 	}
 	/** Strokes values scaled to fill the canvas height */
 	private trace(
