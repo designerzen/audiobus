@@ -71,7 +71,10 @@ export default class OutputEquations extends PhotoSynthOutput<EquationSettings> 
 			option.textContent = title
 			select.append(option)
 		}
-		input.replaceWith(select)
+		const row = document.createElement("label")
+		row.style.gridColumn = "1 / -1"
+		row.append("equation", select)
+		input.closest(".device-number")!.replaceWith(row)
 		const signal = this.controlsEvents.signal
 		select.addEventListener(
 			EVENT_CHANGE,
