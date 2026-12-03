@@ -30,6 +30,7 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 	#container: HTMLElement | null = null
 	#pluginGui: HTMLElement | null = null
 	#guiHost: HTMLElement | null = null
+	#showingGui: Promise<void> = Promise.resolve()
 	#silentSource: ConstantSourceNode | null = null
 	#silentInput: GainNode | null = null
 	#activeNotes = new Set<string>()
@@ -324,7 +325,13 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 			this.#pluginGui = null
 		}
 	}
-	private async showPluginGui() {
+	// A background connect and a mounting node can both ask for the GUI; build one at a time.
+	private showPluginGui(): Promise<void> {
+		const shown = this.#showingGui.catch(() => {}).then(() => this.replacePluginGui())
+		this.#showingGui = shown
+		return shown
+	}
+	private async replacePluginGui() {
 		await this.destroyPluginGui()
 		if (this.#guiHost && this.#plugin?.createGui) {
 			this.#pluginGui = await this.#plugin.createGui()

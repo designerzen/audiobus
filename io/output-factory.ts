@@ -177,7 +177,18 @@ const createOutput = async (type: string, options?: Record<string, any>): Promis
 		if (!options?.audioContext) {
 			throw new Error("WAM2 output requires audioContext in options")
 		}
-		return new Class(options.audioContext, options.pluginUrl, options.name, options.mixer)
+		const output = new Class(
+			options.audioContext,
+			options.pluginUrl,
+			options.name,
+			options.mixer
+		)
+		// Load in the background so a slow plugin never blocks adding or restoring devices.
+		// A failure leaves the node disconnected, where Connect retries and reports it.
+		output.connect().catch((error: unknown) => {
+			console.warn(`Failed to connect ${output.name}:`, error)
+		})
+		return output
 	} else if (type === OUTPUT_TYPES.MOOG || type === OUTPUT_TYPES.TB303) {
 		if (!options?.audioContext) {
 			throw new Error(`${type} output requires audioContext in options`)
