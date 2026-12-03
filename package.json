@@ -93,7 +93,7 @@
 		"fflate": "^0.8.3",
 		"kokoro-js": "^1.2.1",
 		"lz-string": "^1.5.0",
-		"mediabunny": "^1.66.2",
+		"mediabunny": "^1.66.5",
 		"midi-devices": "git+https://github.com/designerzen/midi-devices.git#main",
 		"netronome": "git+https://github.com/designerzen/netronome.git#master",
 		"pitfalls": "git+https://github.com/designerzen/pitfalls.git#main",
@@ -103,7 +103,7 @@
 		"supersonic-scsynth-bundle": "^0.64.0",
 		"theremid": "github:designerzen/Leap-Motion-Theremin#theremid-harmoneasy",
 		"tone": "^15.1.22",
-		"vexflow": "^5.6.0",
+		"vexflow": "^5.11.0",
 		"webmidi": "^3.3.1",
 		"yaml": "2.8.2"
 	},
