@@ -14,6 +14,7 @@ export class OutputAudioRouting {
 			targets: Set<AudioNode>
 		}
 	>()
+	private knownDestinations = new WeakMap<AudioNode, AudioNode[]>()
 	private listeners = new Map<IAudioOutput, () => void>()
 	private chains: IOChain[] = []
 	private globalOutputs: IAudioOutput[] = []
@@ -61,7 +62,9 @@ export class OutputAudioRouting {
 				continue
 			}
 			let channel = this.channels.get(output)
-			const destinations = new Set(channel?.destinations ?? [])
+			const destinations = new Set(
+				channel?.destinations ?? this.knownDestinations.get(source) ?? []
+			)
 			for (const target of new Set([
 				this.mixer,
 				getAudioDestination(source.context),
@@ -84,6 +87,9 @@ export class OutputAudioRouting {
 			}
 			if (channel) {
 				channel.destinations = [...destinations]
+				if (channel.destinations.length) {
+					this.knownDestinations.set(source, channel.destinations)
+				}
 				source.connect(channel.gain)
 			}
 		}
