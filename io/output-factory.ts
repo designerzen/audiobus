@@ -57,6 +57,8 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./outputs/output-lyria")
 		case OUTPUT_TYPES.HARMONY_SAMPLER:
 			return await import("./outputs/output-harmony-sampler")
+		case OUTPUT_TYPES.FRETBOARD_GUIDE:
+			return await import("./outputs/output-fretboard-guide")
 		case OUTPUT_TYPES.EVENT_RECORDER:
 			return await import("./outputs/output-event-recorder")
 		case OUTPUT_TYPES.OSC:
@@ -265,13 +267,16 @@ export const OUTPUT_FACTORIES: OutputFactory[] = [
 		...requiring("audioWorklet"),
 		create: (options) => createOutput(OUTPUT_TYPES.SION, options)
 	},
-	...[OUTPUT_TYPES.NOTE_MONITOR, OUTPUT_TYPES.SONG_TREE, OUTPUT_TYPES.EVENT_RECORDER].map(
-		(id) => ({
-			...OUTPUT_DEFINITIONS[id],
-			...requiring(),
-			create: (options?: Record<string, any>) => createOutput(id, options)
-		})
-	),
+	...[
+		OUTPUT_TYPES.NOTE_MONITOR,
+		OUTPUT_TYPES.SONG_TREE,
+		OUTPUT_TYPES.EVENT_RECORDER,
+		OUTPUT_TYPES.FRETBOARD_GUIDE
+	].map((id) => ({
+		...OUTPUT_DEFINITIONS[id],
+		...requiring(),
+		create: (options?: Record<string, any>) => createOutput(id, options)
+	})),
 	{
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.SAMPLE_PLAYER],
 		...requiring("webAudio"),
@@ -332,7 +337,14 @@ export const OUTPUT_FACTORIES: OutputFactory[] = [
 		...requiring("audioWorklet"),
 		create: (options) => createOutput(OUTPUT_TYPES.FM, options)
 	},
-	...[OUTPUT_TYPES.ZETA, OUTPUT_TYPES.MONOTRON, OUTPUT_TYPES.PDE, OUTPUT_TYPES.EQUATIONS, OUTPUT_TYPES.WAVEGUIDE, OUTPUT_TYPES.MULTI_OSCILLATOR].map((id) => ({
+	...[
+		OUTPUT_TYPES.ZETA,
+		OUTPUT_TYPES.MONOTRON,
+		OUTPUT_TYPES.PDE,
+		OUTPUT_TYPES.EQUATIONS,
+		OUTPUT_TYPES.WAVEGUIDE,
+		OUTPUT_TYPES.MULTI_OSCILLATOR
+	].map((id) => ({
 		...OUTPUT_DEFINITIONS[id],
 		...requiring("webAudio"),
 		create: (options?: Record<string, any>) => createOutput(id, options)

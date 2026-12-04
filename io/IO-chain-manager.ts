@@ -34,7 +34,8 @@ import {
 	EVENT_MUSICAL_TIMING_CHANGED,
 	EVENT_TEMPO_CHANGED
 } from "../events/event-constants"
-import { parseHarmony, sameHarmony, sectionAt, type HarmonicState } from "./harmony"
+import { parseHarmony, sameHarmony, type HarmonicState } from "./harmony"
+import { applySessionKey, setSessionKeySource, usesSessionKey } from "./transformers/apply-key"
 import { deviceId, deviceDefinition, defineDevice } from "./device-definition"
 import { restoreDevice, UnavailableDevice, type SavedDevice } from "./workspace-devices"
 import { subscribeControls } from "./component-ui"
@@ -211,6 +212,9 @@ export class IOChainManager extends EventTarget {
 	private applyHarmony(): void {
 		for (const chain of this.liveChains) {
 			for (const transformer of chain.transformers) {
+				if (usesSessionKey(transformer)) {
+					applySessionKey(transformer, this.harmony)
+				}
 				transformer.setHarmony?.(this.harmony)
 			}
 			for (const output of chain.outputs) {
@@ -235,12 +239,18 @@ export class IOChainManager extends EventTarget {
 			return
 		}
 		const chord = chordAt(this.#musicTools.progression, beat)
-		const section =
-			this.#musicTools.playSections && !this.externallyControlledHarmony
-				? sectionAt(this.#musicTools.sections, beat)
-				: undefined
-		if (section) {
-			this.setHarmony(section)
+		if (this.#musicTools.playSections && !this.externallyControlledHarmony) {
+			const { harmony } = this
+			this.setHarmony(
+				{
+					root: chord.key ?? harmony.root,
+					scale: chord.scale ?? harmony.scale,
+					chord: chord.mask,
+					chordRoot: chord.root,
+					...(chord.bass === undefined ? {} : { bass: chord.bass })
+				},
+				"progression"
+			)
 		}
 		for (const chain of this.liveChains) {
 			const follows = chain.transformers.some(
@@ -667,6 +677,16 @@ export class IOChainManager extends EventTarget {
 				}
 			}
 		}
+	}
+
+	/** Choose whether a transformer's key follows the session key or its own settings. */
+	setTransformerKeySource(chain: IOChain, transformer: Transformer<any>, session: boolean): void {
+		setSessionKeySource(transformer, session)
+		if (session) {
+			applySessionKey(transformer, this.harmony)
+		}
+		chain.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
+		this.changed()
 	}
 
 	/** Swap a transformer; swapping a global transformer swaps every chain's copy. */

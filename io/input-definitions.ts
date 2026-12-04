@@ -1,3 +1,4 @@
+import { SESSION_TOOL_INPUTS } from "./inputs/input-session-tool"
 import type { DeviceClassification, DeviceAttribution } from "./device-classification.ts"
 import { AI_MODELS, type AIInputId } from "./inputs/ai-model-catalogue"
 /**
@@ -98,6 +99,30 @@ export const INPUT_DEFINITIONS: Record<string, InputDefinition> = {
 		subtype: "sequencer",
 		category: "Sequencing",
 		icon: "/icons/preset-melodic-sequencer.svg"
+	},
+	[INPUT_TYPES.SESSION_PROGRESSION]: {
+		id: INPUT_TYPES.SESSION_PROGRESSION,
+		...SESSION_TOOL_INPUTS["session-progression"],
+		type: "generator",
+		subtype: "sequencer",
+		category: "Harmony",
+		icon: "/icons/transformer-progression-stepper.svg"
+	},
+	[INPUT_TYPES.DAW_HARMONY]: {
+		id: INPUT_TYPES.DAW_HARMONY,
+		...SESSION_TOOL_INPUTS["daw-harmony"],
+		type: "sync",
+		subtype: "clock",
+		category: "Harmony",
+		icon: "/icons/transformer-harmonic-bridge.svg"
+	},
+	[INPUT_TYPES.FLEX_DATA_HARMONY]: {
+		id: INPUT_TYPES.FLEX_DATA_HARMONY,
+		...SESSION_TOOL_INPUTS["flex-data-harmony"],
+		type: "sync",
+		subtype: "clock",
+		category: "Harmony",
+		icon: "/icons/input-midi2-native.svg"
 	},
 	[INPUT_TYPES.PADS]: {
 		id: INPUT_TYPES.PADS,
@@ -338,7 +363,8 @@ export const INPUT_DEFINITIONS: Record<string, InputDefinition> = {
 		type: "audio",
 		subtype: "pitch",
 		name: "Microphone Melody (Essentia)",
-		description: "Hum or play one note with low-latency pitch tracking using Essentia.js (AGPL-3.0)",
+		description:
+			"Hum or play one note with low-latency pitch tracking using Essentia.js (AGPL-3.0)",
 		attribution: {
 			author: "Music Technology Group, Universitat Pompeu Fabra",
 			sourceUrl: "https://github.com/MTG/essentia.js",
@@ -353,7 +379,8 @@ export const INPUT_DEFINITIONS: Record<string, InputDefinition> = {
 		type: "audio",
 		subtype: "pitch",
 		name: "Microphone Chords (Essentia)",
-		description: "Follow microphone chords and estimate the current key using Essentia.js (AGPL-3.0)",
+		description:
+			"Follow microphone chords and estimate the current key using Essentia.js (AGPL-3.0)",
 		attribution: {
 			author: "Music Technology Group, Universitat Pompeu Fabra",
 			sourceUrl: "https://github.com/MTG/essentia.js",
@@ -368,7 +395,8 @@ export const INPUT_DEFINITIONS: Record<string, InputDefinition> = {
 		type: "audio",
 		subtype: "modulation",
 		name: "Microphone Timbre (Essentia)",
-		description: "Map microphone tone and dynamics to MIDI controllers using Essentia.js (AGPL-3.0)",
+		description:
+			"Map microphone tone and dynamics to MIDI controllers using Essentia.js (AGPL-3.0)",
 		attribution: {
 			author: "Music Technology Group, Universitat Pompeu Fabra",
 			sourceUrl: "https://github.com/MTG/essentia.js",

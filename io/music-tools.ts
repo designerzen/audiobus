@@ -57,6 +57,10 @@ export interface ChordStep {
 	beats: number
 	root: number
 	name: string
+	/** Session key tonic while this step plays; omitted steps keep the current key. */
+	key?: number
+	/** Slash-chord bass pitch class. */
+	bass?: number
 }
 export interface MacroMapping {
 	target: string
@@ -79,9 +83,13 @@ export interface MusicToolsState {
 	version: 1
 	timing?: MusicalTiming
 	harmony: HarmonicState
+	/** Saved sketchpad sections from older projects, kept until imported into the progression. */
 	sections: HarmonicSection[]
+	/** The progression sets the session key and chord while the transport runs. */
 	playSections: boolean
 	progression: ChordStep[]
+	/** The chords an older project had before its playing sections became the progression. */
+	earlierProgression?: ChordStep[]
 	macros: PerformanceMacro[]
 	grooves: GrooveTemplate[]
 }
@@ -116,12 +124,16 @@ export function parseProgression(value: unknown): ChordStep[] {
 	return value.map((step) => {
 		if (
 			!step ||
-			!finite(step.beats, 0.25, 64) ||
+			!finite(step.beats, 0.25, 256) ||
 			!Number.isInteger(step.root) ||
 			step.root < 0 ||
 			step.root > 11 ||
 			typeof step.name !== "string" ||
-			step.name.length > 80
+			step.name.length > 80 ||
+			[step.key, step.bass].some(
+				(pitch) =>
+					pitch !== undefined && !(Number.isInteger(pitch) && pitch >= 0 && pitch < 12)
+			)
 		) {
 			throw new Error("Invalid chord step")
 		}
@@ -130,9 +142,22 @@ export function parseProgression(value: unknown): ChordStep[] {
 			...(step.scale === undefined ? {} : { scale: pitchSetMask(step.scale) }),
 			beats: step.beats,
 			root: step.root,
-			name: step.name
+			name: step.name,
+			...(step.key === undefined ? {} : { key: step.key }),
+			...(step.bass === undefined ? {} : { bass: step.bass })
 		}
 	})
+}
+export function sectionStep(section: HarmonicSection): ChordStep {
+	return {
+		name: section.name,
+		root: section.chordRoot ?? section.root,
+		mask: section.chord,
+		scale: section.scale,
+		key: section.root,
+		beats: section.beats,
+		...(section.bass === undefined ? {} : { bass: section.bass })
+	}
 }
 export function parseMusicTools(value: unknown): MusicToolsState {
 	if (value === undefined) {
@@ -183,13 +208,21 @@ export function parseMusicTools(value: unknown): MusicToolsState {
 			})
 		}
 	})
+	const sections = parseSections(data.sections ?? [])
+	const playSections = data.playSections === true
+	// Sections that were playing are the song's timeline, so they become the progression.
+	const migrate = playSections && sections.length > 0
+	const progression = parseProgression(data.progression)
+	const custom = JSON.stringify(progression) !== JSON.stringify(DEFAULT_CHORDS)
+	const earlier = migrate && custom ? progression : data.earlierProgression
 	return {
 		version: 1,
+		...(earlier ? { earlierProgression: parseProgression(earlier) } : {}),
 		harmony: parseHarmony(data.harmony ?? DEFAULT_HARMONY),
 		...(data.timing ? { timing: parseMusicalTiming(data.timing) } : {}),
-		sections: parseSections(data.sections ?? []),
-		playSections: data.playSections === true,
-		progression: parseProgression(data.progression),
+		sections: migrate ? [] : sections,
+		playSections,
+		progression: migrate ? parseProgression(sections.map(sectionStep)) : progression,
 		macros,
 		grooves: data.grooves.map(parseGroove)
 	}
