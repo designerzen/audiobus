@@ -1,3 +1,4 @@
+import { SESSION_TOOL_INPUTS } from "./inputs/input-session-tool"
 import { UI_INPUT_COMPONENTS } from "../ui/input-components.ts"
 import { INPUT_DEFINITIONS } from "./input-definitions.ts"
 import { AI_MODELS } from "./inputs/ai-model-catalogue"
@@ -42,6 +43,9 @@ const loadSupportingLibrary = async (type: string) => {
 	}
 	if (Object.hasOwn(MIDI_DEVICE_PROFILES, type)) {
 		return await import("./inputs/input-profiled-midi-device")
+	}
+	if (Object.hasOwn(SESSION_TOOL_INPUTS, type)) {
+		return await import("./inputs/input-session-tool")
 	}
 	// Create and return instance based on type
 	switch (type) {
@@ -143,13 +147,15 @@ const createInput = async (type: string, options = {}): Promise<IAudioInput> => 
 	return new Class(
 		Object.hasOwn(MIDI_DEVICE_PROFILES, type)
 			? { ...options, profileId: type }
-			: Object.hasOwn(AI_MODELS, type)
-				? { ...options, modelId: type }
-				: Object.hasOwn(UI_INPUT_COMPONENTS, type)
-					? { ...options, component: type }
-					: type === INPUT_TYPES.WEBMIDI
-						? { autoConnect: true, ...options }
-						: options
+			: Object.hasOwn(SESSION_TOOL_INPUTS, type)
+				? { ...options, tool: type }
+				: Object.hasOwn(AI_MODELS, type)
+					? { ...options, modelId: type }
+					: Object.hasOwn(UI_INPUT_COMPONENTS, type)
+						? { ...options, component: type }
+						: type === INPUT_TYPES.WEBMIDI
+							? { autoConnect: true, ...options }
+							: options
 	)
 }
 
@@ -163,6 +169,11 @@ export const INPUT_FACTORIES: InputFactory[] = [
 	...Object.keys(AI_MODELS).map((id) => ({
 		...INPUT_DEFINITIONS[id],
 		...requiring("workers"),
+		create: (options?: Record<string, any>) => createInput(id, options)
+	})),
+	...Object.keys(SESSION_TOOL_INPUTS).map((id) => ({
+		...INPUT_DEFINITIONS[id],
+		...(id === "daw-harmony" ? requiring("webSocket") : requiring()),
 		create: (options?: Record<string, any>) => createInput(id, options)
 	})),
 	...[

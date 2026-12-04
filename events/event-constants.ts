@@ -52,6 +52,8 @@ export const EVENT_CLICK = "click"
 export const EVENT_TOGGLE = "toggle"
 /** accessible-gadgets checkbox and switch value change */
 export const EVENT_CHECKED_CHANGE = "checkedchange"
+export const EVENT_VALUE_CHANGE = "valuechange"
+export const EVENT_ADD_DAW_LINK = "addDawLink"
 export const EVENT_POINTER_MOVE = "pointermove"
 export const EVENT_WHEEL = "wheel"
 export const EVENT_DEVICE_ORIENTATION = "deviceorientation"

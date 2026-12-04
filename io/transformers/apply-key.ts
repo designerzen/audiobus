@@ -1,6 +1,15 @@
 import { AEOLIAN_INTERVALS, IONIAN_INTERVALS } from "../../tuning/intervals"
-import { mod12 } from "../../tuning/pitch-class-set"
-import { TUNING_MODE_AEOLIAN, TUNING_MODE_IONIAN } from "../../tuning/scales"
+import { mapPitchSet, mod12, pitchClasses } from "../../tuning/pitch-class-set"
+import type { HarmonicState } from "../harmony"
+import {
+	TUNING_MODE_AEOLIAN,
+	TUNING_MODE_DORIAN,
+	TUNING_MODE_IONIAN,
+	TUNING_MODE_LOCRIAN,
+	TUNING_MODE_LYDIAN,
+	TUNING_MODE_MIXOLYDIAN,
+	TUNING_MODE_PHRYGIAN
+} from "../../tuning/scales"
 import { ID_CHORDIFIER } from "./transformer-chordifier"
 
 /** A key as audio analysis reports it: tonic pitch class (0 = C) and major or minor. */
@@ -102,4 +111,91 @@ export function applyKeyToTransformers(
 		applied.push(transformer.type ?? "Transformer")
 	}
 	return applied
+}
+/** Diatonic modes as pitch-class masks relative to the tonic. */
+const MODE_MASKS: Record<number, string> = {
+	2741: TUNING_MODE_IONIAN,
+	1709: TUNING_MODE_DORIAN,
+	1451: TUNING_MODE_PHRYGIAN,
+	2773: TUNING_MODE_LYDIAN,
+	1717: TUNING_MODE_MIXOLYDIAN,
+	1453: TUNING_MODE_AEOLIAN,
+	1387: TUNING_MODE_LOCRIAN
+}
+
+/** Whether a transformer has key settings that can follow the session key. */
+export function supportsSessionKey(transformer: object): boolean {
+	const { type, options } = transformer as Configurable
+	if (!options) {
+		return false
+	}
+	return (
+		type === ID_CHORDIFIER ||
+		(isNumber(options.root) &&
+			(Array.isArray(options.mode) || typeof options.scale === "string")) ||
+		(isNumber(options.key) && (options.mode === "major" || options.mode === "minor"))
+	)
+}
+
+export function usesSessionKey(transformer: object): boolean {
+	return (transformer as Configurable).options?.keySource === "session"
+}
+
+/** Record where a transformer's key comes from. Follow with applySessionKey for "session". */
+export function setSessionKeySource(transformer: object, session: boolean): void {
+	const target = transformer as Configurable
+	target.setConfig?.("keySource", session ? "session" : "own")
+	// Progression transformers also read the shared tonic themselves.
+	if (!session && target.options?.source === "shared") {
+		target.setConfig?.("source", "local")
+	}
+}
+
+function sessionChanges(
+	transformer: Configurable,
+	{ root, scale }: HarmonicState
+): Array<[string, unknown]> {
+	const { type, options = {} } = transformer
+	const relative = mapPitchSet(scale, 1, -root)
+	const intervals = pitchClasses(relative)
+	const minor = Boolean(relative & (1 << 3)) && !(relative & (1 << 4))
+	const quality = minor ? "minor" : "major"
+	if (type === ID_CHORDIFIER) {
+		return [
+			["root", mod12(root - CHORDIFIER_ROOT_OFFSET)],
+			["mode", MODE_MASKS[relative] ?? (minor ? TUNING_MODE_AEOLIAN : TUNING_MODE_IONIAN)]
+		]
+	}
+	if (Array.isArray(options.mode)) {
+		return intervals.length
+			? [
+					["root", root],
+					["mode", intervals]
+				]
+			: []
+	}
+	if (typeof options.scale === "string") {
+		return [
+			["root", root],
+			["scale", quality]
+		]
+	}
+	return [
+		["source", "shared"],
+		["key", root],
+		["mode", quality]
+	]
+}
+
+/** Put a transformer in the session key, touching only the settings that differ. */
+export function applySessionKey(transformer: object, harmony: HarmonicState): void {
+	const target = transformer as Configurable
+	if (!supportsSessionKey(target)) {
+		return
+	}
+	for (const [name, value] of sessionChanges(target, harmony)) {
+		if (JSON.stringify(target.options![name]) !== JSON.stringify(value)) {
+			target.setConfig!(name, value)
+		}
+	}
 }

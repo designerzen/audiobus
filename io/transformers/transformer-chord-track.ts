@@ -94,14 +94,14 @@ export class TransformerChordTrack extends PerformanceTransformer {
 		return "Shared Chord Track"
 	}
 	get description() {
-		return "Follow the workspace chord track as melody, bass or chords. Held notes keep their original releases."
+		return "Follow the session key and chord as melody, bass or chords. Held notes keep their original releases."
 	}
 	constructor(config: Settings = {}) {
 		super(
 			{
 				role: "melody",
 				follow: "chord",
-				source: "track",
+				source: "live",
 				mapping: "nearest",
 				repitch: 0,
 				transpose: 0,
@@ -112,7 +112,7 @@ export class TransformerChordTrack extends PerformanceTransformer {
 					name: "source",
 					label: "Harmony source",
 					values: ["track", "live"],
-					help: "Track uses the chord progression. Live follows the Harmony workspace or conductor."
+					help: "Live follows the session key and chord. Track always follows the chord progression."
 				},
 				{ name: "follow", label: "Melody follows", values: ["chord", "scale", "free"] },
 				{ name: "role", label: "Follow as", values: ["melody", "bass", "chords"] },

@@ -15,6 +15,9 @@ export const MICROPHONE_TRIGGER = "microphone-trigger" as const
 export const CAMERA_GESTURES = "camera-gestures" as const
 export const EVENT_LOOP = "event-loop" as const
 export const OSC = "osc" as const
+export const SESSION_PROGRESSION = "session-progression" as const
+export const DAW_HARMONY = "daw-harmony" as const
+export const FLEX_DATA_HARMONY = "flex-data-harmony" as const
 export const PROTOCOL = "protocol" as const
 export const GAMEPAD = "gamepad" as const
 export const GAMEPAD_MUSIC = "gamepad-music" as const
@@ -57,6 +60,9 @@ export type InputId =
 	| typeof CAMERA_GESTURES
 	| typeof EVENT_LOOP
 	| typeof OSC
+	| typeof SESSION_PROGRESSION
+	| typeof DAW_HARMONY
+	| typeof FLEX_DATA_HARMONY
 	| typeof KEYBOARD
 	| typeof GAMEPAD
 	| typeof GAMEPAD_MUSIC

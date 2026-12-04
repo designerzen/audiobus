@@ -238,7 +238,8 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 	[OUTPUT_TYPES.ZETA]: {
 		id: OUTPUT_TYPES.ZETA,
 		name: "Zeta",
-		description: "Play zeta-zero logarithmic integrals, cumulative sums and the cycle approximation",
+		description:
+			"Play zeta-zero logarithmic integrals, cumulative sums and the cycle approximation",
 		type: "engine",
 		subtype: "instrument",
 		category: "Synthesis",
@@ -276,7 +277,8 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		type: "engine",
 		subtype: "instrument",
 		name: "Equations",
-		description: "Waveforms from Fourier series, special functions, curves, chaos and number theory",
+		description:
+			"Waveforms from Fourier series, special functions, curves, chaos and number theory",
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},
@@ -337,6 +339,16 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		name: "Describe",
 		description: "Describes notes, chords, extensions and inversions in musical language",
 		icon: "/icons/output-describe.svg",
+		category: "Visual"
+	},
+	[OUTPUT_TYPES.FRETBOARD_GUIDE]: {
+		id: OUTPUT_TYPES.FRETBOARD_GUIDE,
+		type: "visual",
+		subtype: "visualiser",
+		name: "Fretboard & Fingering",
+		description:
+			"Shows fretboards, chord tablature and piano and guitar fingering for the session key",
+		icon: "/icons/transformer-harmoniser.svg",
 		category: "Visual"
 	},
 	[OUTPUT_TYPES.CONSOLE]: {

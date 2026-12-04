@@ -2,7 +2,8 @@ import {
 	EVENT_CHANGE,
 	EVENT_CHECKED_CHANGE,
 	EVENT_CLICK,
-	EVENT_CONFIGURATION_CHANGED
+	EVENT_CONFIGURATION_CHANGED,
+	EVENT_VALUE_CHANGE
 } from "../events/event-constants"
 
 const STYLE_ID = "device-controls-style"
@@ -187,4 +188,77 @@ export function gadgetSwitch(text: string, checked: boolean, change: (checked: b
 		change(Boolean((event as CustomEvent<{ value: boolean }>).detail?.value))
 	)
 	return choice
+}
+/** An accessible-gadgets select that reports each newly chosen value. */
+export function gadgetSelect(
+	text: string,
+	choices: ReadonlyArray<{ name: string; value: string }>,
+	selected: string,
+	change: (value: string) => void
+) {
+	if (typeof HTMLElement.prototype.attachInternals === "function") {
+		void import("accessible-gadgets/src/components/select")
+	}
+	const make = <T extends HTMLElement>(tag: string, ...children: Array<Node | string>) => {
+		const node = document.createElement(tag) as T
+		node.append(...children)
+		return node
+	}
+	const host = make("ag-select"),
+		control = make<HTMLElement & { value: string }>("ui-select"),
+		caption = make("ui-select-label", make("label", text)),
+		trigger = make<HTMLButtonElement>("button", make("ui-select-value")),
+		content = make("ui-select-content"),
+		status = make("p")
+	caption.setAttribute("as-child", "")
+	trigger.type = "button"
+	trigger.className = "select-trigger"
+	control.setAttribute("default-value", selected)
+	for (const choice of choices) {
+		const indicator = make("ui-select-item-indicator", "✓")
+		indicator.setAttribute("aria-hidden", "true")
+		const item = make("ui-select-item", make("ui-select-item-text", choice.name), indicator)
+		item.setAttribute("value", choice.value)
+		content.append(item)
+	}
+	status.dataset.feedback = ""
+	status.setAttribute("role", "status")
+	status.setAttribute("aria-atomic", "true")
+	status.className = "sr-only"
+	control.append(caption, make("ui-select-trigger", trigger), content)
+	host.append(control, status)
+	control.addEventListener(EVENT_VALUE_CHANGE, (event) => {
+		const value = (event as CustomEvent<{ value: string }>).detail?.value
+		if (typeof value === "string") {
+			change(value)
+		}
+	})
+	const set = (value: string) => {
+		if (customElements.get("ui-select")) {
+			control.value = value
+		} else {
+			control.setAttribute("default-value", value)
+		}
+	}
+	return { host, control, set }
+}
+/** A text or number field styled and announced by accessible-gadgets. */
+export function gadgetInput(text: string) {
+	if (typeof HTMLElement.prototype.attachInternals === "function") {
+		void import("accessible-gadgets/src/components/input")
+	}
+	const make = <T extends HTMLElement>(tag: string, ...children: Node[]) => {
+		const node = document.createElement(tag) as T
+		node.append(...children)
+		return node
+	}
+	const control = document.createElement("input")
+	control.id = `field-${crypto.randomUUID()}`
+	const caption = document.createElement("label")
+	caption.textContent = text
+	caption.htmlFor = control.id
+	const labelSlot = make("ui-field-label", caption)
+	labelSlot.setAttribute("as-child", "")
+	const host = make("ag-input", make("ui-field", labelSlot, make("ui-input", control)))
+	return { host, control }
 }
