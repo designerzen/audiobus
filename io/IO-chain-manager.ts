@@ -37,6 +37,9 @@ import {
 import { parseHarmony, sameHarmony, sectionAt, type HarmonicState } from "./harmony"
 import { deviceId, deviceDefinition, defineDevice } from "./device-definition"
 import { restoreDevice, UnavailableDevice, type SavedDevice } from "./workspace-devices"
+import { subscribeControls } from "./component-ui"
+import { tranformerFactory } from "./transformer-factory"
+import type { Transformer } from "./transformers/abstract-transformer"
 import { EVENT_DESTROYED } from "../events/event-constants"
 import OutputManager from "./output-manager"
 import { installEnsembleControls } from "./ensemble-controls"
@@ -54,7 +57,7 @@ import {
  * Handles creation, persistence, and lifecycle of multiple IO chains
  */
 import IOChain from "./IO-chain"
-import { isConfigurationUpdate } from "./configuration-events"
+import { configurationUpdate, isConfigurationUpdate } from "./configuration-events"
 import IOChainFactory, { type IOChainPreset } from "./IO-chain-factory"
 
 import type { Timer } from "netronome"
@@ -88,6 +91,24 @@ export interface IOChainManagerOptions {
 	externalDevices?: Record<string, object>
 }
 
+type Direction = "input" | "output"
+
+/** Transformer settings that stay with each chain's copy of a global transformer. */
+const LOCAL_TRANSFORMER_SETTINGS = new Set(["type", "midiControlId", "available", "enabled"])
+
+/** Shared group id of a global transformer; every chain holds its own copy of the group. */
+export function globalTransformerId(transformer: object): string | undefined {
+	const id = (transformer as { options?: Record<string, unknown> }).options?.globalId
+	return typeof id === "string" && id ? id : undefined
+}
+
+/** A fresh transformer with the same settings, under its own MIDI control id. */
+function copyTransformer(transformer: Transformer<any>): Transformer<any> {
+	const options = JSON.parse(transformer.exportConfig())
+	delete options.midiControlId
+	return tranformerFactory(transformer.type, options) as Transformer<any>
+}
+
 /**
  * Manages multiple IOChain instances with lifecycle and persistence
  */
@@ -102,6 +123,14 @@ export class IOChainManager extends EventTarget {
 		string,
 		{ device: any; direction: "input" | "output"; chains: Set<string> }
 	>()
+	/** Inputs, outputs and effects attached to every chain, including chains added later */
+	#globalDevices = new Set<string>()
+	#mirrorSubscriptions = new Map<Transformer<any>, () => void>()
+	#mirroring = false
+	/** A muted chain's stand-in while a device is tried in it before being added */
+	#audition?: { source: IOChain; chain: IOChain; controller: AbortController }
+	/** Devices removed from every chain while an audition still used them */
+	#auditionHeld = new Map<string, any>()
 	#restoring = false
 	#configurationTimer?: ReturnType<typeof setTimeout>
 	restoreWarnings: string[] = []
@@ -180,7 +209,7 @@ export class IOChainManager extends EventTarget {
 		this.dispatchEvent(new CustomEvent(EVENT_HARMONY_CHANGED, { detail: { source } }))
 	}
 	private applyHarmony(): void {
-		for (const chain of this.chains) {
+		for (const chain of this.liveChains) {
 			for (const transformer of chain.transformers) {
 				transformer.setHarmony?.(this.harmony)
 			}
@@ -213,7 +242,7 @@ export class IOChainManager extends EventTarget {
 		if (section) {
 			this.setHarmony(section)
 		}
-		for (const chain of this.chains) {
+		for (const chain of this.liveChains) {
 			const follows = chain.transformers.some(
 				(transformer) => transformer instanceof TransformerChordTrack
 			)
@@ -244,16 +273,16 @@ export class IOChainManager extends EventTarget {
 				if (this.transportRunning) {
 					return
 				}
-				this.chains.forEach((chain) => chain.clearNoteCommands())
+				this.liveChains.forEach((chain) => chain.clearNoteCommands())
 				await timer.start()
 				this.#transportRunning = true
 			} else {
 				await timer.stop()
 				this.#transportRunning = false
 				this.stopClock()
-				this.chains.forEach((chain) => chain.clearNoteCommands())
+				this.liveChains.forEach((chain) => chain.clearNoteCommands())
 				await Promise.all(
-					[...new Set(this.chains.flatMap((chain) => chain.outputs))].map((output) =>
+					[...new Set(this.liveChains.flatMap((chain) => chain.outputs))].map((output) =>
 						OutputManager.settled(output)
 					)
 				)
@@ -307,15 +336,25 @@ export class IOChainManager extends EventTarget {
 			return
 		}
 		this.syncDevices()
+		this.syncGlobalTransformers()
 		this.applyHarmony()
-		for (const chain of this.chains) {
+		this.applyProgression()
+		this.dispatchEvent(new Event(EVENT_CHAINS_UPDATED))
+	}
+
+	private applyProgression(): void {
+		for (const chain of this.liveChains) {
 			for (const transformer of chain.transformers) {
 				if (transformer instanceof TransformerChordTrack) {
 					transformer.setProgression(this.#musicTools.progression)
 				}
 			}
 		}
-		this.dispatchEvent(new Event(EVENT_CHAINS_UPDATED))
+	}
+
+	/** Registered chains plus the audition chain that plays in its source's place */
+	private get liveChains(): IOChain[] {
+		return this.#audition ? [...this.chains, this.#audition.chain] : this.chains
 	}
 
 	private audioRouting?: OutputAudioRouting
@@ -356,17 +395,31 @@ export class IOChainManager extends EventTarget {
 			([id, entry]) => next.get(id)?.device !== entry.device
 		)
 		this.#devices = next
+		for (const id of this.#globalDevices) {
+			if (!next.get(id)?.chains.size) {
+				this.#globalDevices.delete(id)
+			}
+		}
 		removed.forEach(([id, entry]) => {
 			void this.disposeDevice(id, entry.device)
 		})
+		this.syncRouting()
+	}
+
+	private syncRouting(): void {
 		this.audioRouting ??= new OutputAudioRouting(this.outputMixer)
-		this.audioRouting.sync(this.chains)
+		// Global effects run last, in one order, so a shared effect sends every chain's
+		// audio to the same place instead of mixing chains' downstream routes.
+		this.audioRouting.sync(
+			this.liveChains,
+			[...this.#globalDevices].map((id) => this.#devices.get(id)?.device).filter(Boolean)
+		)
 		this.syncClockOutputs()
 	}
 
 	private syncClockOutputs(): void {
 		const next = new Set(
-			this.chains
+			this.liveChains
 				.filter((chain) => chain.isActive && !chain.isDestroyed)
 				.flatMap((chain) =>
 					chain.outputs.filter(
@@ -398,7 +451,7 @@ export class IOChainManager extends EventTarget {
 			return
 		}
 		const monitors = new Set(
-			this.chains
+			this.liveChains
 				.filter((chain) => chain.isActive && !chain.isDestroyed)
 				.flatMap((chain) =>
 					chain.outputs.filter(
@@ -431,6 +484,12 @@ export class IOChainManager extends EventTarget {
 		if (this.#devices.get(id)?.device === device) {
 			return
 		}
+		const audition = this.#audition?.chain
+		if (audition && (audition.inputs.includes(device) || audition.outputs.includes(device))) {
+			// Still playing in the audition: dispose once the audition ends.
+			this.#auditionHeld.set(id, device)
+			return
+		}
 		try {
 			if (device.destroyGui) {
 				await device.destroyGui()
@@ -454,10 +513,125 @@ export class IOChainManager extends EventTarget {
 		return this.addChain(chain)
 	}
 
-	addDevice(chain: IOChain, device: any, direction: "input" | "output"): void {
+	/**
+	 * Add a device to a chain. A global device joins every chain, and every chain
+	 * created later, so it receives (or plays) all routes.
+	 */
+	addDevice(
+		chain: IOChain,
+		device: any,
+		direction: Direction,
+		{ global = false }: { global?: boolean } = {}
+	): void {
 		if (!this.chains.includes(chain) || chain.isDestroyed) {
 			void this.disposeDevice(deviceId(device), device)
 			throw new Error("The target chain was deleted while the device was loading")
+		}
+		if (global) {
+			this.#globalDevices.add(deviceId(device))
+		}
+		for (const target of global ? [chain, ...this.chains] : [chain]) {
+			this.attach(target, device, direction)
+		}
+	}
+
+	replaceDevice(chain: IOChain, previous: any, device: any, direction: Direction): void {
+		if (
+			!this.hasDevice(chain, previous, direction) ||
+			chain.isDestroyed ||
+			!this.chains.includes(chain)
+		) {
+			void this.disposeDevice(deviceId(device), device)
+			throw new Error("The device or chain was removed while its replacement was loading")
+		}
+		if (previous === device) {
+			return
+		}
+		// Swapping a global device swaps it everywhere and keeps it global.
+		const global = this.isGlobalDevice(previous)
+		if (global) {
+			this.#globalDevices.add(deviceId(device))
+		}
+		for (const target of global
+			? this.chains.filter((item) => this.hasDevice(item, previous, direction))
+			: [chain]) {
+			const enabled =
+				direction === "input"
+					? target.inputManager.isEnabled(previous)
+					: target.outputManager.isEnabled(previous)
+			this.attach(target, device, direction)
+			if (direction === "input") {
+				target.setInputEnabled(device, enabled)
+				target.clearNoteCommands()
+				target.removeInput(previous)
+			} else {
+				target.outputManager.setEnabled(device, enabled)
+				target.removeOutput(previous)
+			}
+		}
+		this.#globalDevices.delete(deviceId(previous))
+	}
+
+	/** Remove a device from a chain; a global device leaves every chain. */
+	removeDevice(chain: IOChain, device: any, direction: Direction): void {
+		const global = this.isGlobalDevice(device)
+		this.#globalDevices.delete(deviceId(device))
+		for (const target of global ? this.chains : [chain]) {
+			this.detach(target, device, direction)
+		}
+	}
+
+	/** Remove a device from one chain, releasing notes it was holding there */
+	private detach(chain: IOChain, device: any, direction: Direction): void {
+		if (!this.hasDevice(chain, device, direction)) {
+			return
+		}
+		if (direction === "input") {
+			// The note-offs of held notes would never arrive once the input is detached.
+			chain.clearNoteCommands()
+			chain.removeInput(device)
+		} else {
+			chain.removeOutput(device)
+		}
+	}
+
+	isGlobalDevice(device: object): boolean {
+		return this.#globalDevices.has(deviceId(device))
+	}
+
+	/**
+	 * Make a device global (attach it to every chain) or local again, keeping it
+	 * only in the given chain.
+	 */
+	setDeviceGlobal(chain: IOChain, device: any, direction: Direction, global: boolean): void {
+		if (global === this.isGlobalDevice(device)) {
+			return
+		}
+		if (global) {
+			this.addDevice(chain, device, direction, { global: true })
+			// Already in every chain: nothing else changes, so announce the new state.
+			this.changed()
+			return
+		}
+		this.#globalDevices.delete(deviceId(device))
+		this.attach(chain, device, direction)
+		for (const target of this.chains) {
+			if (target !== chain) {
+				this.detach(target, device, direction)
+			}
+		}
+		this.changed()
+	}
+
+	private hasDevice(chain: IOChain, device: any, direction: Direction): boolean {
+		return direction === "input"
+			? chain.inputs.includes(device)
+			: chain.outputs.includes(device)
+	}
+
+	private attach(chain: IOChain, device: any, direction: Direction): void {
+		if (this.hasDevice(chain, device, direction)) {
+			return
 		}
 		if (direction === "input") {
 			chain.addInput(device)
@@ -466,30 +640,279 @@ export class IOChainManager extends EventTarget {
 		}
 	}
 
-	replaceDevice(chain: IOChain, previous: any, device: any, direction: "input" | "output"): void {
-		const present =
-			direction === "input"
-				? chain.inputs.includes(previous)
-				: chain.outputs.includes(previous)
-		if (!present || chain.isDestroyed || !this.chains.includes(chain)) {
-			void this.disposeDevice(deviceId(device), device)
-			throw new Error("The device or chain was removed while its replacement was loading")
+	/**
+	 * Add a transformer to a chain. A global transformer is copied into every chain
+	 * (and every chain created later); the copies share their settings but keep
+	 * their own running state.
+	 */
+	addTransformer(
+		chain: IOChain,
+		transformer: Transformer<any>,
+		{ global = false }: { global?: boolean } = {}
+	): void {
+		if (!this.chains.includes(chain) || chain.isDestroyed) {
+			transformer.destroy()
+			throw new Error("This chain has been deleted")
 		}
-		if (previous === device) {
+		if (global) {
+			transformer.setConfig("globalId", crypto.randomUUID())
+		} else if (globalTransformerId(transformer)) {
+			transformer.setConfig("globalId", undefined)
+		}
+		chain.appendTransformer(transformer)
+		if (global) {
+			for (const target of this.chains) {
+				if (target !== chain) {
+					target.appendTransformer(copyTransformer(transformer))
+				}
+			}
+		}
+	}
+
+	/** Swap a transformer; swapping a global transformer swaps every chain's copy. */
+	replaceTransformer(chain: IOChain, previous: Transformer<any>, next: Transformer<any>): void {
+		if (chain.isDestroyed || !chain.transformerManager.getTransformers().includes(previous)) {
+			next.destroy()
+			throw new Error("This transformer has been removed")
+		}
+		const group = globalTransformerId(previous)
+		next.setConfig("globalId", group ? crypto.randomUUID() : undefined)
+		for (const target of group ? this.chains : [chain]) {
+			const members = target.transformerManager
+				.getTransformers()
+				.filter(
+					(item) => item === previous || (group && globalTransformerId(item) === group)
+				)
+			if (!members.length) {
+				continue
+			}
+			target.clearNoteCommands()
+			target.setTransformers(
+				target.transformerManager
+					.getTransformers()
+					.map((item) =>
+						members.includes(item)
+							? item === previous
+								? next
+								: copyTransformer(next)
+							: item
+					)
+			)
+		}
+	}
+
+	/** Remove a transformer; removing a global transformer removes every chain's copy. */
+	removeTransformer(chain: IOChain, transformer: Transformer<any>): void {
+		const group = globalTransformerId(transformer)
+		if (!group) {
+			chain.removeTransformer(transformer)
 			return
 		}
-		const enabled =
-			direction === "input"
-				? chain.inputManager.isEnabled(previous)
-				: chain.outputManager.isEnabled(previous)
-		this.addDevice(chain, device, direction)
-		if (direction === "input") {
-			chain.setInputEnabled(device, enabled)
-			chain.clearNoteCommands()
-			chain.removeInput(previous)
+		for (const target of this.chains) {
+			for (const item of [...target.transformerManager.getTransformers()]) {
+				if (globalTransformerId(item) === group) {
+					target.removeTransformer(item)
+				}
+			}
+		}
+	}
+
+	isGlobalTransformer(transformer: object): boolean {
+		return Boolean(globalTransformerId(transformer))
+	}
+
+	/**
+	 * Make a transformer global (copied into every chain) or local again, keeping
+	 * only this chain's copy.
+	 */
+	setTransformerGlobal(chain: IOChain, transformer: Transformer<any>, global: boolean): void {
+		const group = globalTransformerId(transformer)
+		if (global === Boolean(group)) {
+			return
+		}
+		if (global) {
+			transformer.setConfig("globalId", crypto.randomUUID())
+			for (const target of this.chains) {
+				if (target !== chain) {
+					target.appendTransformer(copyTransformer(transformer))
+				}
+			}
 		} else {
-			chain.outputManager.setEnabled(device, enabled)
-			chain.removeOutput(previous)
+			transformer.setConfig("globalId", undefined)
+			for (const target of this.chains) {
+				for (const item of [...target.transformerManager.getTransformers()]) {
+					if (item !== transformer && globalTransformerId(item) === group) {
+						target.removeTransformer(item)
+					}
+				}
+			}
+		}
+		this.changed()
+	}
+
+	/** Copy each global device and transformer into a chain that lacks them. */
+	private applyGlobals(chain: IOChain): void {
+		for (const id of this.#globalDevices) {
+			const entry = this.#devices.get(id)
+			if (entry) {
+				this.attach(chain, entry.device, entry.direction)
+			}
+		}
+		const present = new Set(chain.transformerManager.getTransformers().map(globalTransformerId))
+		for (const other of this.chains) {
+			for (const transformer of other.transformerManager.getTransformers()) {
+				const group = globalTransformerId(transformer)
+				if (group && !present.has(group)) {
+					present.add(group)
+					chain.appendTransformer(copyTransformer(transformer))
+				}
+			}
+		}
+	}
+
+	/** Keep the settings of each global transformer's copies in step. */
+	private syncGlobalTransformers(): void {
+		const live = new Set(
+			this.chains.flatMap((chain) =>
+				chain.transformerManager.getTransformers().filter(globalTransformerId)
+			)
+		)
+		for (const [transformer, unsubscribe] of this.#mirrorSubscriptions) {
+			if (!live.has(transformer)) {
+				unsubscribe()
+				this.#mirrorSubscriptions.delete(transformer)
+			}
+		}
+		for (const transformer of live) {
+			if (!this.#mirrorSubscriptions.has(transformer)) {
+				this.#mirrorSubscriptions.set(
+					transformer,
+					subscribeControls(transformer, () => this.mirrorTransformer(transformer))
+				)
+			}
+		}
+	}
+
+	private mirrorTransformer(source: Transformer<any>): void {
+		const group = globalTransformerId(source)
+		if (this.#mirroring || !group) {
+			return
+		}
+		const settings = Object.entries(JSON.parse(source.exportConfig())).filter(
+			([key]) => !LOCAL_TRANSFORMER_SETTINGS.has(key)
+		)
+		this.#mirroring = true
+		try {
+			for (const chain of this.chains) {
+				let changed = false
+				for (const copy of chain.transformerManager.getTransformers()) {
+					if (copy === source || globalTransformerId(copy) !== group) {
+						continue
+					}
+					const current = JSON.parse(copy.exportConfig())
+					for (const [key, value] of settings) {
+						if (JSON.stringify(current[key]) !== JSON.stringify(value)) {
+							copy.setConfig(key, structuredClone(value))
+							changed = true
+						}
+					}
+				}
+				if (changed) {
+					chain.dispatchEvent(configurationUpdate(EVENT_CONFIGURATION_CHANGED))
+				}
+			}
+		} finally {
+			this.#mirroring = false
+		}
+	}
+
+	/**
+	 * Try a device in a copy of a chain before adding it. The copy shares the
+	 * chain's inputs and outputs, runs copies of its transformers, and plays in
+	 * the chain's place: the chain itself is muted until the audition ends.
+	 * `place` puts the candidate into the copy (after removing `replacing`).
+	 */
+	beginAudition(chainId: string, place: (chain: IOChain) => void): IOChain {
+		this.endAudition()
+		const source = this.getChain(chainId)
+		if (!source || source.isDestroyed) {
+			throw new Error("Unknown chain")
+		}
+		const chain = new IOChain(this.#options.timer)
+		try {
+			chain.importConfiguration(source.exportConfiguration())
+			chain.setActive(true)
+			chain.addInputs(source.inputs)
+			chain.addOutputs(source.outputs)
+			for (const input of source.inputs) {
+				chain.setInputEnabled(input, source.inputManager.isEnabled(input))
+			}
+			for (const output of source.outputs) {
+				chain.outputManager.setEnabled(output, source.outputManager.isEnabled(output))
+			}
+			place(chain)
+		} catch (error) {
+			chain.destroy()
+			throw error
+		}
+		chain.inputCommandHandler = (event) =>
+			// Controls bound to surfaces and the clock stay with the real chains.
+			this.consumeControl(event.command, event.origin)
+		chain.transportCommand = (type) => this.routeTransport(type)
+		const controller = new AbortController()
+		for (const event of [
+			EVENT_INPUTS_UPDATED,
+			EVENT_OUTPUTS_UPDATED,
+			EVENT_TRANSFORMERS_UPDATED
+		]) {
+			chain.addEventListener(
+				event,
+				() => {
+					this.syncRouting()
+					this.applyHarmony()
+					this.applyProgression()
+				},
+				{ signal: controller.signal }
+			)
+		}
+		source.setSuspended(true)
+		this.#audition = { source, chain, controller }
+		this.syncRouting()
+		this.applyHarmony()
+		this.applyProgression()
+		return chain
+	}
+
+	get auditionChain(): IOChain | null {
+		return this.#audition?.chain ?? null
+	}
+
+	/**
+	 * Stop an audition and unmute its chain. Shared devices stay where they are;
+	 * the caller adds or discards the candidate.
+	 */
+	endAudition(): void {
+		const audition = this.#audition
+		if (!audition) {
+			return
+		}
+		this.#audition = undefined
+		audition.controller.abort()
+		audition.chain.destroy()
+		audition.source.setSuspended(false)
+		this.syncRouting()
+		this.applyHarmony()
+		const held = [...this.#auditionHeld]
+		this.#auditionHeld.clear()
+		for (const [id, device] of held) {
+			void this.disposeDevice(id, device)
+		}
+	}
+
+	/** Dispose of a device that was created but never added (e.g. a cancelled audition). */
+	discardDevice(device: any): void {
+		if (!this.#devices.has(deviceId(device))) {
+			void this.disposeDevice(deviceId(device), device)
 		}
 	}
 
@@ -541,6 +964,7 @@ export class IOChainManager extends EventTarget {
 			musicTools: parseMusicTools(this.#musicTools),
 			activeChainId: this.activeChainId,
 			devices,
+			globalDevices: [...this.#globalDevices].filter((id) => this.#devices.has(id)),
 			chains: this.entries.map(([id, chain]) => ({
 				id,
 				...chain.exportConfiguration(),
@@ -558,6 +982,7 @@ export class IOChainManager extends EventTarget {
 
 	async restoreWorkspace(encoded: string): Promise<void> {
 		let musicTools = defaultMusicTools()
+		let globalDevices: string[] = []
 		const staged = new Map<string, IOChain>()
 		const devices = new Map<string, any>()
 		const warnings: string[] = []
@@ -609,6 +1034,16 @@ export class IOChainManager extends EventTarget {
 					}
 					ids.add(saved.id)
 				}
+				if (
+					data.globalDevices !== undefined &&
+					(!Array.isArray(data.globalDevices) ||
+						data.globalDevices.some(
+							(id: unknown) => typeof id !== "string" || !ids.has(id)
+						))
+				) {
+					throw new Error("Invalid global device reference")
+				}
+				globalDevices = data.globalDevices ?? []
 				const chainIds = new Set<string>()
 				for (const config of data.chains) {
 					if (
@@ -706,7 +1141,9 @@ export class IOChainManager extends EventTarget {
 			})
 			throw error
 		}
+		this.endAudition()
 		this.#restoring = true
+		this.#globalDevices = new Set(globalDevices)
 		this.#subscriptions.forEach((controller) => controller.abort())
 		this.#subscriptions.clear()
 		this.#chains.forEach((chain) => chain.destroy())
@@ -796,7 +1233,7 @@ export class IOChainManager extends EventTarget {
 		}
 
 		const inputs = new Set<IAudioInput>(
-			this.chains
+			this.liveChains
 				.filter((chain) => chain.isActive)
 				.flatMap((chain) =>
 					chain.inputs.filter(
@@ -819,6 +1256,15 @@ export class IOChainManager extends EventTarget {
 		this.#inputTransportRunning = true
 		for (const input of inputs) {
 			input.updateTime?.(now)
+		}
+
+		const audition = this.#audition?.chain
+		if (audition) {
+			// Auditions are heard but never recorded or shown as chain activity.
+			const commands = audition.updateTimeForCommandQueue(now, divisionsElapsed, options)
+			if (commands?.length) {
+				void audition.triggerAudioCommandsOnDevice(commands)
+			}
 		}
 
 		return this.entries
@@ -867,39 +1313,15 @@ export class IOChainManager extends EventTarget {
 		if (!chain.options.name) {
 			chain.setName(`Chain ${chainId.replace(/^chain-/, "")}`)
 		}
-		chain.inputCommandHandler = (event) => {
-			if (this.sessionInputHandler?.(chainId, event.command)) {
-				return true
-			}
-			if (
-				!this.clockCommandHandler &&
-				!this.triggerHandler &&
-				(event.command.type !== CONTROL_CHANGE || !this.controlChangeHandler)
-			) {
-				return false
-			}
-			if (!this.#handledControls.has(event.origin)) {
-				const consumed =
-					this.triggerHandler?.(event.command) ||
-					this.clockCommandHandler?.(event.command) ||
-					(event.command.type === CONTROL_CHANGE &&
-						this.controlChangeHandler?.(event.command)) ||
-					false
-				this.#handledControls.set(event.origin, consumed)
-			}
-			return this.#handledControls.get(event.origin)!
-		}
-		chain.transportCommand = (type) => {
-			if (this.transportHandler) {
-				this.transportHandler(type)
-			} else {
-				void this.handleTransportCommand(type).catch((error) =>
-					console.error("Transport failed", error)
-				)
-			}
-		}
+		chain.inputCommandHandler = (event) =>
+			Boolean(this.sessionInputHandler?.(chainId, event.command)) ||
+			this.consumeControl(event.command, event.origin)
+		chain.transportCommand = (type) => this.routeTransport(type)
 		chain.outputCommandHandler = (commands) =>
 			this.sessionOutputHandler?.(chainId, commands) ?? false
+		if (!this.#restoring) {
+			this.applyGlobals(chain)
+		}
 		this.#chains.set(chainId, chain)
 		if (!this.#restoring) {
 			this.syncDevices()
@@ -945,6 +1367,36 @@ export class IOChainManager extends EventTarget {
 		return chainId
 	}
 
+	/** Whether surface triggers, the clock or CC mappings consume an input command */
+	private consumeControl(command: IAudioCommand, origin: object): boolean {
+		if (
+			!this.clockCommandHandler &&
+			!this.triggerHandler &&
+			(command.type !== CONTROL_CHANGE || !this.controlChangeHandler)
+		) {
+			return false
+		}
+		if (!this.#handledControls.has(origin)) {
+			const consumed =
+				this.triggerHandler?.(command) ||
+				this.clockCommandHandler?.(command) ||
+				(command.type === CONTROL_CHANGE && this.controlChangeHandler?.(command)) ||
+				false
+			this.#handledControls.set(origin, consumed)
+		}
+		return this.#handledControls.get(origin)!
+	}
+
+	private routeTransport(type: string): void {
+		if (this.transportHandler) {
+			this.transportHandler(type)
+		} else {
+			void this.handleTransportCommand(type).catch((error) =>
+				console.error("Transport failed", error)
+			)
+		}
+	}
+
 	/**
 	 * Remove a chain from the manager
 	 * @param chainId ID of the chain to remove
@@ -955,6 +1407,9 @@ export class IOChainManager extends EventTarget {
 			return false
 		}
 
+		if (this.#audition?.source === chain) {
+			this.endAudition()
+		}
 		this.#subscriptions.get(chainId)?.abort()
 		this.#subscriptions.delete(chainId)
 		chain.destroy()
@@ -1188,6 +1643,9 @@ export class IOChainManager extends EventTarget {
 	 */
 	destroy(): void {
 		clearTimeout(this.#configurationTimer)
+		this.endAudition()
+		this.#mirrorSubscriptions.forEach((unsubscribe) => unsubscribe())
+		this.#mirrorSubscriptions.clear()
 		this.stopClock()
 		this.dispatchEvent(new Event(EVENT_DESTROYED))
 		this.#subscriptions.forEach((controller) => controller.abort())

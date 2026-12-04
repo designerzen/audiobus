@@ -16,12 +16,18 @@ export class OutputAudioRouting {
 	>()
 	private listeners = new Map<IAudioOutput, () => void>()
 	private chains: IOChain[] = []
+	private globalOutputs: IAudioOutput[] = []
 	constructor(private mixer: AudioNode) {}
 	getChannel(output: IAudioOutput): GainNode | undefined {
 		return this.channels.get(output)?.gain
 	}
-	sync(chains: IOChain[]): void {
+	/**
+	 * @param globalOutputs outputs shared by every chain; as effects they run after each
+	 * chain's own effects, in this order, so every chain reaches them the same way
+	 */
+	sync(chains: IOChain[], globalOutputs: IAudioOutput[] = this.globalOutputs): void {
 		this.chains = chains
+		this.globalOutputs = globalOutputs
 		const outputs = new Set(chains.flatMap((chain) => chain.outputs))
 		for (const [output, listener] of this.listeners) {
 			if (!outputs.has(output)) {
@@ -126,9 +132,13 @@ export class OutputAudioRouting {
 				continue
 			}
 			const enabled = chain.outputs.filter((output) => chain.outputManager.isEnabled(output))
-			const processors = enabled.filter(
+			const effects = enabled.filter(
 				(output) => output.audioInput && this.channels.has(output)
 			)
+			const processors = [
+				...effects.filter((output) => !globalOutputs.includes(output)),
+				...globalOutputs.filter((output) => effects.includes(output))
+			]
 			for (const output of enabled) {
 				const channel = this.channels.get(output)
 				if (!channel) {

@@ -1,4 +1,9 @@
-import { EVENT_CHANGE, EVENT_CLICK, EVENT_CONFIGURATION_CHANGED } from "../events/event-constants"
+import {
+	EVENT_CHANGE,
+	EVENT_CHECKED_CHANGE,
+	EVENT_CLICK,
+	EVENT_CONFIGURATION_CHANGED
+} from "../events/event-constants"
 
 const STYLE_ID = "device-controls-style"
 const PANEL_CSS = `
@@ -137,4 +142,49 @@ export function bounded(value: unknown, fallback: number, min: number, max: numb
 	return typeof value === "number" && Number.isFinite(value)
 		? Math.min(max, Math.max(min, value))
 		: fallback
+}
+
+/** An accessible-gadgets switch or checkbox with its label and live status. */
+export function gadgetChoice(tag: "switch" | "checkbox", text: string, checked: boolean) {
+	const host = document.createElement(`ag-${tag}`),
+		field = document.createElement("ui-field"),
+		label = document.createElement("label"),
+		control = document.createElement(`ui-${tag}`),
+		caption = document.createElement("span"),
+		status = document.createElement("p")
+	label.className = tag === "switch" ? "choice-label switch-label" : "choice-label"
+	caption.textContent = text
+	if (checked) {
+		control.setAttribute("default-checked", "")
+	}
+	if (tag === "switch") {
+		control.append(document.createElement("ui-switch-thumb"))
+		label.append(caption, control)
+	} else {
+		const indicator = document.createElement("ui-checkbox-indicator")
+		indicator.setAttribute("aria-hidden", "true")
+		indicator.textContent = "✓"
+		control.append(indicator)
+		label.append(control, caption)
+	}
+	status.dataset.feedback = ""
+	status.setAttribute("role", "status")
+	status.setAttribute("aria-atomic", "true")
+	status.className = "sr-only"
+	field.append(label)
+	host.append(field, status)
+	return { host, control: control as HTMLElement & { checked: boolean } }
+}
+
+/** An accessible-gadgets switch that reports each change of its checked state. */
+export function gadgetSwitch(text: string, checked: boolean, change: (checked: boolean) => void) {
+	// The gadgets need form-associated custom elements; without them the markup stays plain.
+	if (typeof HTMLElement.prototype.attachInternals === "function") {
+		void import("accessible-gadgets/src/components/switch")
+	}
+	const choice = gadgetChoice("switch", text, checked)
+	choice.control.addEventListener(EVENT_CHECKED_CHANGE, (event) =>
+		change(Boolean((event as CustomEvent<{ value: boolean }>).detail?.value))
+	)
+	return choice
 }

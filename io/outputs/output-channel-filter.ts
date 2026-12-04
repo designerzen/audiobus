@@ -1,4 +1,5 @@
-import { EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants"
+import { EVENT_CHECKED_CHANGE, EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants"
+import { gadgetChoice as choice } from "../device-controls"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
 import type { IAudioOutput } from "./output-interface"
 
@@ -68,37 +69,6 @@ function installPickerStyle(): void {
 	document.head.append(style)
 }
 
-function choice(tag: "switch" | "checkbox", text: string, checked: boolean) {
-	const host = document.createElement(`ag-${tag}`),
-		field = document.createElement("ui-field"),
-		label = document.createElement("label"),
-		control = document.createElement(`ui-${tag}`),
-		caption = document.createElement("span"),
-		status = document.createElement("p")
-	label.className = tag === "switch" ? "choice-label switch-label" : "choice-label"
-	caption.textContent = text
-	if (checked) {
-		control.setAttribute("default-checked", "")
-	}
-	if (tag === "switch") {
-		control.append(document.createElement("ui-switch-thumb"))
-		label.append(caption, control)
-	} else {
-		const indicator = document.createElement("ui-checkbox-indicator")
-		indicator.setAttribute("aria-hidden", "true")
-		indicator.textContent = "✓"
-		control.append(indicator)
-		label.append(control, caption)
-	}
-	status.dataset.feedback = ""
-	status.setAttribute("role", "status")
-	status.setAttribute("aria-atomic", "true")
-	status.className = "sr-only"
-	field.append(label)
-	host.append(field, status)
-	return { host, control: control as HTMLElement & { checked: boolean } }
-}
-
 /**
  * Accessible-gadgets picker for the MIDI channels an output receives. Changes apply
  * immediately; "All channels" clears the filter. At least one channel stays selected.
@@ -125,7 +95,7 @@ export function createOutputChannelPicker(output: IAudioOutput): HTMLFieldSetEle
 		return { channel, control: box.control }
 	})
 	const selected = () => boxes.filter((box) => box.control.checked).map((box) => box.channel)
-	all.control.addEventListener("checkedchange", (event) => {
+	all.control.addEventListener(EVENT_CHECKED_CHANGE, (event) => {
 		const on = Boolean((event as CustomEvent<{ value: boolean }>).detail?.value)
 		grid.hidden = on
 		if (on) {
@@ -139,7 +109,7 @@ export function createOutputChannelPicker(output: IAudioOutput): HTMLFieldSetEle
 		setOutputReceiveChannels(output, selected())
 	})
 	for (const box of boxes) {
-		box.control.addEventListener("checkedchange", () => {
+		box.control.addEventListener(EVENT_CHECKED_CHANGE, () => {
 			queueMicrotask(() => {
 				const channels = selected()
 				if (!channels.length) {

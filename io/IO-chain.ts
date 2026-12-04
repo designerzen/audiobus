@@ -101,6 +101,7 @@ export default class IOChain extends EventTarget {
 
 	#enabled: boolean = true
 	#destroyed = false
+	#suspended = false
 	#generation = 0
 	#midiMessages = new WeakMap<object, Set<string>>()
 
@@ -147,20 +148,42 @@ export default class IOChain extends EventTarget {
 	}
 
 	get isActive(): boolean {
-		return this.#options.active !== false
+		return !this.#suspended && this.#options.active !== false
 	}
 
 	setActive(active: boolean): void {
-		if (active === this.isActive) {
+		if (active === (this.#options.active !== false)) {
 			return
 		}
 		this.#options.active = active
 		if (!active) {
-			this.clearNoteCommands()
-			this.#audioCommandQueue = []
-			this.#pausedQueue = 0
+			this.silence()
 		}
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
+	}
+
+	get isSuspended(): boolean {
+		return this.#suspended
+	}
+
+	/**
+	 * Mute this chain without changing its saved state, e.g. while a copy of it is
+	 * auditioned. A suspended chain is inactive until it is resumed.
+	 */
+	setSuspended(suspended: boolean): void {
+		if (suspended === this.#suspended) {
+			return
+		}
+		this.#suspended = suspended
+		if (suspended) {
+			this.silence()
+		}
+	}
+
+	private silence(): void {
+		this.clearNoteCommands()
+		this.#audioCommandQueue = []
+		this.#pausedQueue = 0
 	}
 
 	get isDestroyed(): boolean {
