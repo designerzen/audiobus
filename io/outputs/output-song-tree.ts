@@ -795,7 +795,7 @@ export default class OutputSongTree implements IAudioOutput {
 			return this.gui
 		}
 		const panel = (this.gui = devicePanel())
-		panel.style.cssText += ";width:min(560px,75vw);min-width:260px"
+		panel.style.cssText += ";width:100%;min-width:0"
 		this.status = document.createElement("small")
 		this.status.textContent = "Preparing song tree…"
 		this.status.setAttribute("role", "status")

@@ -296,7 +296,7 @@ export default class InputCosmoDots extends AbstractInput {
 		grid.setAttribute("role", "group")
 		grid.setAttribute("aria-label", "Cosmo Dots")
 		grid.style.cssText =
-			"display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,100px));justify-content:center;gap:16px;padding:12px;width:100%;box-sizing:border-box;max-width:1000px;margin:auto"
+			"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,88px),1fr));justify-content:center;gap:16px;padding:12px;width:100%;box-sizing:border-box"
 		this.renderDots(grid)
 		this.refresh()
 		return {

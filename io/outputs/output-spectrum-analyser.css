@@ -1,4 +1,10 @@
 .audiobus-spectrum-analyser {
 	display: block;
+	width: 100%;
+	min-width: 0;
+	min-height: 160px;
+	height: 100%;
+	box-sizing: border-box;
 	background: #000;
+	border-radius: var(--radius-sm, 6px);
 }

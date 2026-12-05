@@ -31,6 +31,7 @@ export default class OutputNotation implements IAudioOutput {
 	#staffPadding: number = 40
 	#containerHeight: number = 200
 	#containerWidth: number = 400
+	#resizeObserver: ResizeObserver | null = null
 
 	// Clef types: treble, alto, bass
 	#clefType: "treble" | "bass" = "treble"
@@ -71,10 +72,12 @@ export default class OutputNotation implements IAudioOutput {
 		// Create container
 		this.#container = document.createElement("div")
 		this.#container.id = this.#uuid
-		this.#container.style.width = this.#containerWidth + "px"
+		this.#container.style.width = "100%"
+		this.#container.style.minWidth = "240px"
 		this.#container.style.height = this.#containerHeight + "px"
-		this.#container.style.border = "1px solid #ccc"
-		this.#container.style.borderRadius = "4px"
+		this.#container.style.boxSizing = "border-box"
+		this.#container.style.border = "1px solid var(--col-line, #ccc)"
+		this.#container.style.borderRadius = "var(--radius-sm, 6px)"
 		this.#container.style.backgroundColor = "#f9f9f9"
 		this.#container.style.overflow = "hidden"
 
@@ -94,6 +97,23 @@ export default class OutputNotation implements IAudioOutput {
 			throw new Error("Failed to get canvas 2D context")
 		}
 
+		if (typeof ResizeObserver !== "undefined") {
+			this.#resizeObserver = new ResizeObserver((entries) => {
+				const rect = entries[0]?.contentRect
+				if (!rect || !this.#canvas) {
+					return
+				}
+				const nextWidth = Math.max(240, Math.round(rect.width))
+				const nextHeight = Math.max(this.#containerHeight, Math.round(rect.height))
+				if (this.#canvas.width !== nextWidth || this.#canvas.height !== nextHeight) {
+					this.#canvas.width = nextWidth
+					this.#canvas.height = nextHeight
+					this.#render()
+				}
+			})
+			this.#resizeObserver.observe(this.#container)
+		}
+
 		this.#render()
 		return this.#container
 	}
@@ -102,6 +122,8 @@ export default class OutputNotation implements IAudioOutput {
 	 * Destroy the GUI
 	 */
 	async destroyGui(): Promise<void> {
+		this.#resizeObserver?.disconnect()
+		this.#resizeObserver = null
 		if (this.#canvas && this.#container && this.#container.contains(this.#canvas)) {
 			this.#container.removeChild(this.#canvas)
 		}

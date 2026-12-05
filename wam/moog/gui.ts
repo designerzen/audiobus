@@ -12,7 +12,7 @@ export async function createMoogGui(node: any): Promise<HTMLElement> {
 	const root = host.attachShadow({ mode: "open" })
 	const style = document.createElement("style")
 	style.textContent = `
-        :host { display:block; color:#f4ead5; font:14px system-ui; }
+        :host { display:block; width:100%; min-width:0; container-type:inline-size; color:#f4ead5; font:14px var(--font-ui,system-ui); }
         section { background:#191c20; border:8px solid #64432e; border-radius:12px; padding:20px; }
         h2 { margin:0; letter-spacing:.12em; font-size:24px; }
         p { color:#c4b69f; margin:6px 0 20px; }

@@ -39,7 +39,8 @@ export function createProfiledMidiGui(
 	const element = document.createElement("div")
 	element.className = "profiled-midi-controls"
 	element.dataset.deviceProfile = profile.id
-	element.style.cssText = "min-width:240px;max-width:520px;width:100%"
+	element.style.cssText =
+		"min-width:0;max-width:none;width:100%;box-sizing:border-box;container-type:inline-size"
 	const abort = new AbortController()
 	const listen = (target: EventTarget, type: string, handler: (event: any) => void) =>
 		target.addEventListener(type, handler, { signal: abort.signal })

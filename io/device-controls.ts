@@ -8,12 +8,15 @@ import {
 
 const STYLE_ID = "device-controls-style"
 const PANEL_CSS = `
-.device-panel{--ag-surface:var(--col-surface-sunken,#111);--ag-surface-muted:var(--col-surface-sunken,#1a1a1a);--ag-text:var(--col-text,#fff);--ag-text-muted:var(--col-muted,#aaa);--ag-border:var(--col-line-strong,#666);--ag-control-border:var(--col-line-strong,#888);--ag-track:var(--col-surface-sunken,#333);--ag-accent:var(--col-accent,#fff);--ag-on-accent:var(--col-on-accent,#000);--ag-font-body:inherit;--ag-font-heading:inherit;--ag-radius-control:6px;--ag-focus-width:2px;--ag-focus-offset:2px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:.75rem 1rem;align-items:start;container-type:inline-size}
-.device-panel>*:not(label):not(.device-number){grid-column:1/-1}
-.device-panel>label{display:grid;gap:.15rem;min-width:0;font-size:.8125rem}
+.device-panel{--ag-surface:var(--col-surface-sunken,#111);--ag-surface-muted:var(--col-surface-raised,var(--col-surface-sunken,#1a1a1a));--ag-text:var(--col-fg,var(--col-text,currentColor));--ag-text-muted:var(--col-muted,#aaa);--ag-border:var(--col-line,#555);--ag-control-border:var(--col-line-strong,#888);--ag-track:var(--col-surface-sunken,#333);--ag-accent:var(--col-accent,#fff);--ag-accent-soft:var(--col-accent-soft,color-mix(in oklch,var(--ag-accent) 16%,transparent));--ag-on-accent:var(--col-on-accent,#000);--ag-font-body:var(--font-ui,inherit);--ag-font-heading:var(--font-ui,inherit);--ag-radius-control:var(--radius-sm,6px);--ag-focus-width:var(--focus-ring-width,2px);--ag-focus-offset:var(--focus-ring-offset,2px);inline-size:100%;min-inline-size:0;max-inline-size:none;box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:.75rem 1rem;align-items:start;align-content:start;container:device-panel / inline-size;color:var(--ag-text);font-family:var(--ag-font-body)}
+.device-panel>*:not(label):not(.device-number):not(ag-select):not(ag-switch):not(ag-checkbox):not(ag-input){grid-column:1/-1}
+.device-panel>label{display:grid;gap:.25rem;min-width:0;font-size:var(--text-sm,.8125rem)}
 .device-panel>label>input,.device-panel>label>select{width:100%;min-width:0;box-sizing:border-box}
 .device-panel .device-number{display:block;min-width:0}
 .device-panel .device-number-model{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);opacity:0;pointer-events:none}
+.device-panel fieldset{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:.75rem 1rem;align-items:start;min-inline-size:0;margin:0;padding:.75rem;border:1px solid var(--col-line,var(--ag-border));border-radius:var(--radius-md,10px);background:var(--col-surface-sunken,transparent)}
+.device-panel fieldset>legend{padding-inline:.4rem;font-size:var(--text-xs,.75rem);font-weight:700;letter-spacing:.04em;color:var(--ag-text)}
+@container device-panel (min-width: 52rem){.device-panel>fieldset{gap:1rem 1.25rem;padding:1rem}}
 `
 
 function installPanelStyle(): void {

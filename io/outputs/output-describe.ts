@@ -103,8 +103,10 @@ export default class OutputDescribe extends EventTarget implements IAudioOutput 
 		this.#container.setAttribute("aria-atomic", "true")
 		Object.assign(this.#container.style, {
 			padding: "12px",
-			maxWidth: "360px",
-			minWidth: "220px",
+			width: "100%",
+			minWidth: "0",
+			maxWidth: "none",
+			boxSizing: "border-box",
 			whiteSpace: "normal",
 			overflowWrap: "anywhere",
 			lineHeight: "1.5"

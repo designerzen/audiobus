@@ -19,13 +19,18 @@ export interface DrumAccompanimentGui {
 
 export function createDrumAccompanimentGui(device: OutputDrumAccompaniment): DrumAccompanimentGui {
 	const element = document.createElement("section")
+	element.className = "drum-accompaniment-gui device-panel"
 	element.setAttribute("aria-label", "Drum accompaniment controls")
 	Object.assign(element.style, {
 		display: "grid",
-		gap: "0.65rem",
+		gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 14rem), 1fr))",
+		gap: "0.65rem 1rem",
 		padding: "0.75rem",
-		minWidth: "240px",
-		maxWidth: "380px"
+		width: "100%",
+		minWidth: "0",
+		maxWidth: "none",
+		boxSizing: "border-box",
+		containerType: "inline-size"
 	})
 	const heading = document.createElement("h3")
 	heading.textContent = "Drum accompaniment"

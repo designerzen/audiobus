@@ -215,7 +215,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	toggle(perfRow, "playBreak", "Play")
 
 	// Break & Tone controls
-	const main = section("Break & Tone", "amenator-controls-grid")
+	const main = section("Break & Tone", "amenator-controls-grid amenator-area-controls")
 	select(main, "pattern", "Pattern", AMEN_PATTERNS)
 	select(main, "stretch", "Time stretch", AMEN_STRETCH_MODES)
 	slider(main, "volume", "Volume", 0.01)
@@ -227,7 +227,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	slider(main, "grain", "Stretch cycle (ms)", 1)
 
 	// Chops
-	const chops = section("Chops")
+	const chops = section("Chops", "amenator-area-chops")
 	const pads = make("div", "amenator-pads")
 	chops.append(pads)
 	const padButtons = Array.from({ length: PADS }, (_, index) => {
@@ -246,7 +246,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	})
 
 	// Tracker-style 32-step pattern editor
-	const sequence = section("Pattern editor")
+	const sequence = section("Pattern editor", "amenator-area-sequence")
 	const seqToolbar = make("div", "amenator-seq-toolbar")
 	const toolGroup = make("div", "amenator-tool-group")
 	toolGroup.setAttribute("role", "group")
@@ -311,7 +311,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	}
 
 	// Stabs & Scratches
-	const stabs = section("Stabs")
+	const stabs = section("Stabs", "amenator-area-stabs")
 	select(stabs, "stab", "Stab sound", AMEN_STABS)
 	const stabRow = make("div", "amenator-pads")
 	stabs.append(stabRow)
@@ -319,7 +319,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		button(stabRow, title, () => device.playStab(semitones))
 	}
 
-	const scratches = section("Scratches")
+	const scratches = section("Scratches", "amenator-area-scratches")
 	const scratchRow = make("div", "amenator-pads amenator-scratches")
 	scratches.append(scratchRow)
 	for (const [shape, title] of Object.entries(AMEN_SCRATCHES)) {
@@ -327,7 +327,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	}
 
 	// Sample loading (collapsible)
-	const sampleDetails = make("details", "amenator-details")
+	const sampleDetails = make("details", "amenator-details amenator-area-sample")
 	sampleDetails.append(make("summary", "", "Sample & Loop Trim"))
 	const sample = make("div", "device-panel amenator-details-body")
 	sampleDetails.append(sample)
@@ -402,7 +402,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	}
 
 	// Amiga Hardware & MIDI (collapsible)
-	const hardware = make("details", "amenator-details")
+	const hardware = make("details", "amenator-details amenator-area-hardware")
 	hardware.append(make("summary", "", "Amiga Hardware & MIDI"))
 	const hardwareBody = make("div", "device-panel amenator-details-body")
 	hardware.append(hardwareBody)
@@ -422,13 +422,15 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	)
 
 	// Waveform rendering
+	let waveWidth = WAVE_WIDTH
+	let waveHeight = WAVE_HEIGHT
 	let peaks: Array<[number, number]> = []
 	const measure = () => {
 		const { channels, rate } = device.breakAudio
 		const { start, end } = device.region
 		const data = channels[0]
-		const per = ((end - start) * rate) / WAVE_WIDTH
-		peaks = Array.from({ length: WAVE_WIDTH }, (_, x) => {
+		const per = ((end - start) * rate) / waveWidth
+		peaks = Array.from({ length: waveWidth }, (_, x) => {
 			let low = 0
 			let high = 0
 			const to = Math.min(data.length, Math.ceil(start * rate + (x + 1) * per))
@@ -441,7 +443,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	}
 	const position = (time: number) => {
 		const { start, end } = device.region
-		return ((time - start) / (end - start)) * WAVE_WIDTH
+		return ((time - start) / (end - start)) * waveWidth
 	}
 	const sliceAtTime = (time: number) => {
 		const found = device.slicePoints.findIndex((point) => point > time) - 1
@@ -465,11 +467,11 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		const white = colour("--amen-white", "#ffffff")
 		const ink = colour("--amen-ink", "#000022")
 		const orange = colour("--amen-orange", "#ff8800")
-		const middle = WAVE_HEIGHT / 2
+		const middle = waveHeight / 2
 
 		// CRT dark backdrop
 		paint.fillStyle = ink
-		paint.fillRect(0, 0, WAVE_WIDTH, WAVE_HEIGHT)
+		paint.fillRect(0, 0, waveWidth, waveHeight)
 
 		const points = device.slicePoints
 		// Playing slice glow
@@ -479,29 +481,29 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 				const from = position(points[playingSlice])
 				const width = position(points[playingSlice + 1]) - from
 				paint.fillStyle = "rgba(255, 136, 0, 0.22)"
-				paint.fillRect(from, 0, width, WAVE_HEIGHT)
+				paint.fillRect(from, 0, width, waveHeight)
 			}
 		}
 		// Hovered slice tint
 		if (hovered >= 0 && hovered < device.sliceCount && hovered !== selected) {
 			const from = position(points[hovered])
 			paint.fillStyle = "rgba(255, 255, 255, 0.1)"
-			paint.fillRect(from, 0, position(points[hovered + 1]) - from, WAVE_HEIGHT)
+			paint.fillRect(from, 0, position(points[hovered + 1]) - from, waveHeight)
 		}
 		// Selected slice highlight
 		if (selected < device.sliceCount) {
 			const from = position(points[selected])
 			const width = position(points[selected + 1]) - from
 			paint.fillStyle = blue
-			paint.fillRect(from, 0, width, WAVE_HEIGHT)
+			paint.fillRect(from, 0, width, waveHeight)
 			paint.fillStyle = orange
 			paint.fillRect(from, 0, width, 3)
-			paint.fillRect(from, WAVE_HEIGHT - 3, width, 3)
+			paint.fillRect(from, waveHeight - 3, width, 3)
 		}
 
 		// Center zero-axis
 		paint.fillStyle = "rgba(255, 255, 255, 0.18)"
-		paint.fillRect(0, middle, WAVE_WIDTH, 1)
+		paint.fillRect(0, middle, waveWidth, 1)
 
 		// Waveform bars
 		paint.fillStyle = white
@@ -517,7 +519,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			const x = Math.round(position(points[index]))
 			const isBar = index % 8 === 0
 			paint.fillStyle = isBar ? orange : "rgba(255, 136, 0, 0.45)"
-			paint.fillRect(x, 0, isBar ? 2 : 1, WAVE_HEIGHT)
+			paint.fillRect(x, 0, isBar ? 2 : 1, waveHeight)
 			if (device.sliceCount <= 32 && (isBar || index % 2 === 0 || index === selected)) {
 				paint.fillStyle = index === selected ? white : orange
 				paint.fillText(String(index + 1), x + 4, 14)
@@ -528,7 +530,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		if (playhead !== undefined) {
 			const px = position(playhead)
 			paint.fillStyle = orange
-			paint.fillRect(px - 1.5, 0, 3, WAVE_HEIGHT)
+			paint.fillRect(px - 1.5, 0, 3, waveHeight)
 			paint.beginPath()
 			paint.moveTo(px - 6, 0)
 			paint.lineTo(px + 6, 0)
@@ -667,6 +669,22 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			draw()
 		}
 	}
+	const resizeWave = () => {
+		const rect = canvas.getBoundingClientRect()
+		const nextWidth = Math.max(320, Math.round(rect.width))
+		const nextHeight = Math.max(120, Math.round(rect.height))
+		if (nextWidth !== waveWidth || nextHeight !== waveHeight) {
+			waveWidth = nextWidth
+			waveHeight = nextHeight
+			canvas.width = waveWidth
+			canvas.height = waveHeight
+			measure()
+			draw()
+		}
+	}
+	const waveObserver =
+		typeof ResizeObserver !== "undefined" ? new ResizeObserver(resizeWave) : undefined
+	waveObserver?.observe(canvas)
 	device.addEventListener(EVENT_CONFIGURATION_CHANGED, sync)
 	device.addEventListener(EVENT_LOAD, loaded)
 	device.addEventListener(EVENT_FRAME, frame)
@@ -675,6 +693,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		element,
 		dispose: () => {
 			release()
+			waveObserver?.disconnect()
 			device.removeEventListener(EVENT_CONFIGURATION_CHANGED, sync)
 			device.removeEventListener(EVENT_LOAD, loaded)
 			device.removeEventListener(EVENT_FRAME, frame)

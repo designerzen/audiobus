@@ -21,7 +21,7 @@ export async function createTB303Gui(node: any): Promise<HTMLElement> {
 	const root = host.attachShadow({ mode: "open" })
 	const style = document.createElement("style")
 	style.textContent = `
-        :host { display:block; color:#222925; font:12px Arial,sans-serif; }
+        :host { display:block; width:100%; min-width:0; container-type:inline-size; color:#222925; font:12px Arial,sans-serif; }
         * { box-sizing:border-box; }
         section { padding:20px 22px 16px; border:1px solid #929795; border-bottom:7px solid #737a76;
             border-radius:9px; background:linear-gradient(135deg,#e0e2dc,#bec4c0 60%,#d6d9d1);
@@ -47,7 +47,7 @@ export async function createTB303Gui(node: any): Promise<HTMLElement> {
         select { font:10px Arial,sans-serif; font-weight:bold; color:#eee9d9; background:#303a32; border:1px solid #16241a; border-radius:3px; padding:6px; }
         p { margin:0; font-size:10px; color:#49534c; line-height:1.5; }
         select:focus-visible { outline:2px solid #aa3928; outline-offset:3px; }
-        @media (max-width:400px) { section { padding:15px 12px; } header { flex-wrap:wrap; gap:5px 12px; } }
+        @container (max-width:400px) { section { padding:15px 12px; } header { flex-wrap:wrap; gap:5px 12px; } }
     `
 	const panel = document.createElement("section")
 	panel.setAttribute("aria-label", "TB-303 bass synthesizer")

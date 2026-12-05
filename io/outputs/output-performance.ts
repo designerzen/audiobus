@@ -211,11 +211,13 @@ export default class OutputPerformance implements IAudioOutput {
 		const container = document.createElement("section")
 		container.setAttribute("aria-label", "Performance monitor")
 		container.style.cssText =
-			"width:340px;max-width:100%;padding:12px;box-sizing:border-box;background:#101827;color:#e2e8f0;border-radius:8px;font:12px/1.5 monospace;"
+			"display:grid;gap:0.75rem;align-content:start;width:100%;min-width:0;max-width:none;padding:12px;box-sizing:border-box;container-type:inline-size;background:var(--col-surface-sunken,#101827);color:var(--col-fg,#e2e8f0);border:1px solid var(--col-line,transparent);border-radius:var(--radius-md,10px);font:12px/1.5 var(--font-mono,monospace);"
 		this.#status = document.createElement("strong")
 		this.#summary = document.createElement("div")
 		this.#summary.style.whiteSpace = "pre-line"
 		this.#graphs = document.createElement("div")
+		this.#graphs.style.cssText =
+			"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:0.75rem;min-width:0;"
 		const help = document.createElement("p")
 		help.textContent =
 			"Last 120 samples, ~1 s each. FPS / blocking are app-wide CPU pressure indicators. Blocking counts tasks ≥50 ms, not CPU %. Chain delays include worker and output waits; shared monitors aggregate chains. Timing values are peak magnitudes; jitter is the change in tick timing error. Red markers show lag; hover for causes. Hidden-tab time is omitted."

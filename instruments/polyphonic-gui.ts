@@ -15,21 +15,26 @@ import {
 export function createPolySynthGui(device: PolySynth) {
 	const events = new AbortController()
 	const element = document.createElement("section")
-	element.className = "polysynth-gui"
+	element.className = "polysynth-gui device-panel"
 	element.setAttribute("aria-label", "PolySynth controls")
 	Object.assign(element.style, {
 		display: "grid",
+		gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))",
 		gap: "0.75rem",
 		padding: "0.75rem",
-		maxWidth: "640px",
+		minWidth: "0",
+		maxWidth: "none",
 		boxSizing: "border-box",
-		width: "100%"
+		width: "100%",
+		containerType: "inline-size"
 	})
 	const title = document.createElement("h3")
 	title.textContent = "PolySynth"
 	title.style.margin = "0"
+	title.style.gridColumn = "1 / -1"
 	const info = document.createElement("small")
 	info.textContent = `${device.options.maxPolyphony} voices · Changes apply to every voice`
+	info.style.gridColumn = "1 / -1"
 	element.append(title, info)
 
 	const controls = new Map<keyof PolySynthSettings, HTMLInputElement | HTMLSelectElement>()
@@ -38,13 +43,14 @@ export function createPolySynthGui(device: PolySynth) {
 		const fieldset = document.createElement("fieldset")
 		Object.assign(fieldset.style, {
 			display: "grid",
-			gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+			gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))",
 			gap: "0.65rem",
 			minWidth: "0",
 			margin: "0",
 			padding: "0.65rem",
-			border: "1px solid currentColor",
-			borderRadius: "6px"
+			border: "1px solid var(--col-line, currentColor)",
+			borderRadius: "var(--radius-md, 10px)",
+			gridColumn: "auto"
 		})
 		const legend = document.createElement("legend")
 		legend.textContent = name
