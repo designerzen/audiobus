@@ -8,6 +8,7 @@ import {
 	EVENT_LOST_POINTER_CAPTURE,
 	EVENT_POINTER_CANCEL,
 	EVENT_POINTER_DOWN,
+	EVENT_POINTER_LEAVE,
 	EVENT_POINTER_MOVE,
 	EVENT_POINTER_UP,
 	EVENT_VALUE_CHANGE
@@ -16,7 +17,7 @@ import { createActionButton } from "../../action-button.ts"
 import { devicePanel, gadgetSelect, gadgetSwitch, numberControl } from "../../device-controls.ts"
 import { AUDIO_MEDIA_ACCEPT } from "../../media/audio-media.ts"
 import { AMEN_STABS } from "./amen-synth.ts"
-import { AMEN_PATTERNS, AMEN_PATTERN_STEPS, type AmenStep } from "./amen-pattern.ts"
+import { AMEN_PATTERNS, type AmenStep } from "./amen-pattern.ts"
 import {
 	AMEN_BARS,
 	AMEN_MACHINES,
@@ -30,16 +31,27 @@ import {
 } from "./amenator-settings.ts"
 import "./amenator.css"
 
+const EVENT_REJECT = "reject"
 const PADS = 16
-const TOOLS = { place: "Place chop", reverse: "Reverse", roll: "Retrigger", rest: "Rest" } as const
+const VU_SEGMENTS = 12
+const TOOLS = {
+	place: "Place",
+	reverse: "Rev ◀",
+	roll: "Roll ×",
+	rest: "Rest ·"
+} as const
 const STAB_NOTES = [
+	["-7", -7],
+	["-5", -5],
+	["-2", -2],
 	["Root", 0],
-	["Up 3", 3],
-	["Up 7", 7],
-	["Down 5", -5]
+	["+3", 3],
+	["+5", 5],
+	["+7", 7],
+	["+12", 12]
 ] as const
 const WAVE_WIDTH = 760
-const WAVE_HEIGHT = 160
+const WAVE_HEIGHT = 176
 
 export interface AmenatorGui {
 	element: HTMLElement
@@ -61,11 +73,13 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	element.setAttribute("aria-label", "Amenator controls")
 
 	let selected = 0
+	let hovered = -1
 	let bank = 0
 	let tool: keyof typeof TOOLS = "place"
 	let scratchByHand = false
 	let playingStep = -1
 	let playhead: number | undefined
+	let level = 0
 
 	const make = <T extends keyof HTMLElementTagNameMap>(tag: T, className = "", text = "") => {
 		const node = document.createElement(tag)
@@ -73,8 +87,8 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		node.textContent = text
 		return node
 	}
-	const section = (title: string) => {
-		const group = make("fieldset", "amenator-section")
+	const section = (title: string, className = "") => {
+		const group = make("fieldset", `amenator-section ${className}`.trim())
 		group.append(make("legend", "", title))
 		element.append(group)
 		return group
@@ -126,7 +140,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	}
 	const slider = (
 		parent: HTMLElement,
-		key: "volume" | "pitch" | "chaos" | "grain" | "width",
+		key: "volume" | "pitch" | "decay" | "filter" | "drive" | "chaos" | "grain" | "width",
 		title: string,
 		step: number
 	) => {
@@ -145,39 +159,72 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		})
 	}
 
-	// Sample editor
+	// Amiga Workbench 1.3 style title bar
 	const titleBar = make("div", "amenator-title")
-	titleBar.append(make("h3", "", "AMENATOR"))
+	const closeGadget = make("span", "amenator-gadget amenator-gadget-close")
+	closeGadget.setAttribute("aria-hidden", "true")
+	const titleGroup = make("div", "amenator-title-group")
+	titleGroup.append(closeGadget, make("h3", "", "AMENATOR"))
+	const metaGroup = make("div", "amenator-title-meta")
+	const ledButton = button(metaGroup, "LED", () =>
+		device.configure({ ledFilter: !device.options.ledFilter })
+	)
+	ledButton.classList.add("amenator-led-btn")
+	ledButton.setAttribute("aria-label", "Toggle Amiga LED filter")
 	const tempo = make("output", "amenator-tempo")
-	titleBar.append(tempo)
+	const depthGadget = make("span", "amenator-gadget amenator-gadget-depth")
+	depthGadget.setAttribute("aria-hidden", "true")
+	metaGroup.append(tempo, depthGadget)
+	titleBar.append(titleGroup, metaGroup)
+
+	// CRT Waveform display + live VU bar
+	const screen = make("div", "amenator-screen")
 	const canvas = make("canvas", "amenator-wave")
 	canvas.width = WAVE_WIDTH
 	canvas.height = WAVE_HEIGHT
 	canvas.setAttribute("role", "img")
+	const vuBar = make("div", "amenator-vu")
+	vuBar.setAttribute("aria-hidden", "true")
+	const vuSegments = Array.from({ length: VU_SEGMENTS }, (_, i) => {
+		const seg = make(
+			"span",
+			`amenator-vu-seg${i >= 10 ? " amenator-vu-hot" : i >= 7 ? " amenator-vu-warm" : ""}`
+		)
+		vuBar.append(seg)
+		return seg
+	})
+	const statusBar = make("div", "amenator-status-bar")
 	const status = make("p", "amenator-status")
 	status.setAttribute("role", "status")
-	element.append(titleBar, canvas, status)
-	const handRow = make("div", "amenator-row")
-	element.append(handRow)
-	const hand = gadgetSwitch("Drag waveform to scratch", false, (checked) => {
+	const hoverReadout = make("span", "amenator-hover-readout")
+	statusBar.append(status, hoverReadout)
+	screen.append(canvas, vuBar, statusBar)
+	element.append(titleBar, screen)
+
+	// Quick live performance bar
+	const perfRow = make("div", "amenator-perf-bar")
+	element.append(perfRow)
+	button(perfRow, "Fill", () => device.requestFill())
+	button(perfRow, "Reshuffle", () => device.reshuffle())
+	const hand = gadgetSwitch("Scratch", false, (checked) => {
 		scratchByHand = checked
 		canvas.classList.toggle("amenator-hand", checked)
 		device.dragScratch()
 	})
-	handRow.append(hand.host)
+	perfRow.append(hand.host)
+	toggle(perfRow, "playBreak", "Play")
 
-	const main = section("Break")
+	// Break & Tone controls
+	const main = section("Break & Tone", "amenator-controls-grid")
 	select(main, "pattern", "Pattern", AMEN_PATTERNS)
 	select(main, "stretch", "Time stretch", AMEN_STRETCH_MODES)
 	slider(main, "volume", "Volume", 0.01)
 	slider(main, "pitch", "Pitch (semitones)", 1)
 	slider(main, "chaos", "Chaos", 0.01)
+	slider(main, "decay", "Chop tightness", 0.01)
+	slider(main, "filter", "DJ filter (LP / HP)", 0.01)
+	slider(main, "drive", "Drive", 0.01)
 	slider(main, "grain", "Stretch cycle (ms)", 1)
-	toggle(main, "playBreak", "Play with transport")
-	const actions = make("div", "amenator-row")
-	main.append(actions)
-	button(actions, "Fill", () => device.requestFill())
-	button(actions, "Reshuffle", () => device.reshuffle())
 
 	// Chops
 	const chops = section("Chops")
@@ -198,40 +245,72 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		refresh()
 	})
 
-	// Pattern editor
+	// Tracker-style 32-step pattern editor
 	const sequence = section("Pattern editor")
-	const toolControl = gadgetSelect(
-		"Tapping a step",
-		Object.entries(TOOLS).map(([value, name]) => ({ name, value })),
-		tool,
-		(value) => {
-			tool = value as keyof typeof TOOLS
+	const seqToolbar = make("div", "amenator-seq-toolbar")
+	const toolGroup = make("div", "amenator-tool-group")
+	toolGroup.setAttribute("role", "group")
+	toolGroup.setAttribute("aria-label", "Step edit tool")
+	const toolButtons = new Map<keyof typeof TOOLS, HTMLButtonElement>()
+	const syncToolButtons = () => {
+		for (const [key, btn] of toolButtons) {
+			btn.setAttribute("aria-pressed", String(key === tool))
 		}
+	}
+	for (const [key, label] of Object.entries(TOOLS) as Array<[keyof typeof TOOLS, string]>) {
+		const btn = button(toolGroup, label, () => {
+			tool = key
+			syncToolButtons()
+		})
+		toolButtons.set(key, btn)
+	}
+	syncToolButtons()
+	const opsGroup = make("div", "amenator-ops-group")
+	button(opsGroup, "Rnd", () => device.randomisePattern())
+	button(opsGroup, "◀", () => device.rotatePattern(-1)).setAttribute(
+		"aria-label",
+		"Shift pattern left"
 	)
-	sequence.append(toolControl.host)
+	button(opsGroup, "▶", () => device.rotatePattern(1)).setAttribute(
+		"aria-label",
+		"Shift pattern right"
+	)
+	button(opsGroup, "Reset", () => device.resetPattern())
+	seqToolbar.append(toolGroup, opsGroup)
+	sequence.append(seqToolbar)
+
 	const grid = make("div", "amenator-steps")
 	sequence.append(grid)
-	const stepButtons = Array.from({ length: AMEN_PATTERN_STEPS }, (_, index) =>
-		button(grid, "", () => {
-			const step = device.steps[index]
-			const slice = step.slice < 0 ? selected : step.slice
-			device.setStep(
-				index,
-				tool === "place"
-					? { slice: selected }
-					: tool === "rest"
-						? { slice: -1 }
-						: tool === "reverse"
-							? { ...step, slice, reverse: !step.reverse }
-							: {
-									...step,
-									slice,
-									roll: step.roll === 2 ? 4 : step.roll === 4 ? 1 : 2
-								}
-			)
-		})
-	)
+	const stepButtons: HTMLButtonElement[] = []
+	for (let bar = 0; bar < 4; bar++) {
+		const barLabel = make("span", "amenator-bar-label", `B${bar + 1}`)
+		barLabel.setAttribute("aria-hidden", "true")
+		grid.append(barLabel)
+		for (let beat = 0; beat < 8; beat++) {
+			const index = bar * 8 + beat
+			const cell = button(grid, "", () => {
+				const step = device.steps[index]
+				const slice = step.slice < 0 ? selected : step.slice
+				device.setStep(
+					index,
+					tool === "place"
+						? { slice: selected }
+						: tool === "rest"
+							? { slice: -1 }
+							: tool === "reverse"
+								? { ...step, slice, reverse: !step.reverse }
+								: {
+										...step,
+										slice,
+										roll: step.roll === 2 ? 4 : step.roll === 4 ? 1 : 2
+									}
+				)
+			})
+			stepButtons.push(cell)
+		}
+	}
 
+	// Stabs & Scratches
 	const stabs = section("Stabs")
 	select(stabs, "stab", "Stab sound", AMEN_STABS)
 	const stabRow = make("div", "amenator-pads")
@@ -247,8 +326,12 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		button(scratchRow, title, () => device.scratch(shape as AmenScratch, selected))
 	}
 
-	// Sample loading
-	const sample = section("Sample")
+	// Sample loading (collapsible)
+	const sampleDetails = make("details", "amenator-details")
+	sampleDetails.append(make("summary", "", "Sample & Loop Trim"))
+	const sample = make("div", "device-panel amenator-details-body")
+	sampleDetails.append(sample)
+	element.append(sampleDetails)
 	void import("accessible-gadgets/src/components/file")
 	const fileId = `field-${crypto.randomUUID()}`
 	const fileHost = document.createElement("ag-file")
@@ -265,7 +348,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			.then((bytes) => device.loadSample(bytes, file.name))
 			.catch((error) => device.fail(error))
 	})
-	fileControl.addEventListener("reject", () =>
+	fileControl.addEventListener(EVENT_REJECT, () =>
 		device.fail("Choose an audio file smaller than 4 MB")
 	)
 	sample.append(fileHost)
@@ -318,9 +401,10 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		loopSettings.append(snap.host)
 	}
 
-	const hardware = make("details", "amenator-hardware")
-	hardware.append(make("summary", "", "Amiga hardware and MIDI"))
-	const hardwareBody = make("div", "device-panel")
+	// Amiga Hardware & MIDI (collapsible)
+	const hardware = make("details", "amenator-details")
+	hardware.append(make("summary", "", "Amiga Hardware & MIDI"))
+	const hardwareBody = make("div", "device-panel amenator-details-body")
 	hardware.append(hardwareBody)
 	element.append(hardware)
 	select(hardwareBody, "machine", "Machine", AMEN_MACHINES)
@@ -332,12 +416,12 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	hardwareBody.append(
 		make(
 			"p",
-			"",
-			"Keyboard mode: C1–F1 scratches, C2 upwards plays chops, C5–C7 plays stabs (C6 is the root). Chops past 36 continue from C♯7."
+			"amenator-midi-help",
+			"Keyboard mode: C1–F1 scratches, C2 upwards plays chops, C5–C7 plays stabs (C6 is the root). Chops past 36 continue from C♯7. Hold Shift + drag waveform to scratch anytime."
 		)
 	)
 
-	// Waveform
+	// Waveform rendering
 	let peaks: Array<[number, number]> = []
 	const measure = () => {
 		const { channels, rate } = device.breakAudio
@@ -359,6 +443,16 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		const { start, end } = device.region
 		return ((time - start) / (end - start)) * WAVE_WIDTH
 	}
+	const sliceAtTime = (time: number) => {
+		const found = device.slicePoints.findIndex((point) => point > time) - 1
+		return found < 0 ? device.sliceCount - 1 : found
+	}
+	const updateVu = () => {
+		const lit = Math.round(level * VU_SEGMENTS)
+		vuSegments.forEach((seg, index) => {
+			seg.toggleAttribute("data-lit", index < lit)
+		})
+	}
 	const draw = () => {
 		const paint = canvas.getContext("2d")
 		if (!paint) {
@@ -367,30 +461,80 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		const style = getComputedStyle(canvas)
 		const colour = (name: string, fallback: string) =>
 			style.getPropertyValue(name).trim() || fallback
+		const blue = colour("--amen-blue", "#0055aa")
+		const white = colour("--amen-white", "#ffffff")
+		const ink = colour("--amen-ink", "#000022")
+		const orange = colour("--amen-orange", "#ff8800")
 		const middle = WAVE_HEIGHT / 2
-		paint.fillStyle = colour("--amen-blue", "#0055aa")
+
+		// CRT dark backdrop
+		paint.fillStyle = ink
 		paint.fillRect(0, 0, WAVE_WIDTH, WAVE_HEIGHT)
+
 		const points = device.slicePoints
-		if (selected < device.sliceCount) {
-			paint.fillStyle = colour("--amen-ink", "#000022")
-			const from = position(points[selected])
-			paint.fillRect(from, 0, position(points[selected + 1]) - from, WAVE_HEIGHT)
-		}
-		paint.fillStyle = colour("--amen-white", "#ffffff")
-		peaks.forEach(([low, high], x) => {
-			paint.fillRect(x, middle - high * middle, 1, Math.max(1, (high - low) * middle))
-		})
-		paint.fillStyle = colour("--amen-orange", "#ff8800")
-		paint.font = "12px monospace"
-		for (let index = 0; index < device.sliceCount; index++) {
-			const x = position(points[index])
-			paint.fillRect(x, 0, 1, WAVE_HEIGHT)
-			if (device.sliceCount <= 32) {
-				paint.fillText(String(index + 1), x + 3, 12)
+		// Playing slice glow
+		if (playhead !== undefined) {
+			const playingSlice = sliceAtTime(playhead)
+			if (playingSlice >= 0 && playingSlice < device.sliceCount) {
+				const from = position(points[playingSlice])
+				const width = position(points[playingSlice + 1]) - from
+				paint.fillStyle = "rgba(255, 136, 0, 0.22)"
+				paint.fillRect(from, 0, width, WAVE_HEIGHT)
 			}
 		}
+		// Hovered slice tint
+		if (hovered >= 0 && hovered < device.sliceCount && hovered !== selected) {
+			const from = position(points[hovered])
+			paint.fillStyle = "rgba(255, 255, 255, 0.1)"
+			paint.fillRect(from, 0, position(points[hovered + 1]) - from, WAVE_HEIGHT)
+		}
+		// Selected slice highlight
+		if (selected < device.sliceCount) {
+			const from = position(points[selected])
+			const width = position(points[selected + 1]) - from
+			paint.fillStyle = blue
+			paint.fillRect(from, 0, width, WAVE_HEIGHT)
+			paint.fillStyle = orange
+			paint.fillRect(from, 0, width, 3)
+			paint.fillRect(from, WAVE_HEIGHT - 3, width, 3)
+		}
+
+		// Center zero-axis
+		paint.fillStyle = "rgba(255, 255, 255, 0.18)"
+		paint.fillRect(0, middle, WAVE_WIDTH, 1)
+
+		// Waveform bars
+		paint.fillStyle = white
+		peaks.forEach(([low, high], x) => {
+			const top = middle - high * (middle - 8)
+			const h = Math.max(1, (high - low) * (middle - 8))
+			paint.fillRect(x, top, 1, h)
+		})
+
+		// Slice & bar boundaries
+		paint.font = "bold 11px monospace"
+		for (let index = 0; index < device.sliceCount; index++) {
+			const x = Math.round(position(points[index]))
+			const isBar = index % 8 === 0
+			paint.fillStyle = isBar ? orange : "rgba(255, 136, 0, 0.45)"
+			paint.fillRect(x, 0, isBar ? 2 : 1, WAVE_HEIGHT)
+			if (device.sliceCount <= 32 && (isBar || index % 2 === 0 || index === selected)) {
+				paint.fillStyle = index === selected ? white : orange
+				paint.fillText(String(index + 1), x + 4, 14)
+			}
+		}
+
+		// Playhead cursor with top triangle
 		if (playhead !== undefined) {
-			paint.fillRect(position(playhead) - 2, 0, 4, WAVE_HEIGHT)
+			const px = position(playhead)
+			paint.fillStyle = orange
+			paint.fillRect(px - 1.5, 0, 3, WAVE_HEIGHT)
+			paint.beginPath()
+			paint.moveTo(px - 6, 0)
+			paint.lineTo(px + 6, 0)
+			paint.lineTo(px, 8)
+			paint.closePath()
+			paint.fill()
 		}
 	}
 
@@ -406,27 +550,43 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	let pointer: number | undefined
 	canvas.addEventListener(EVENT_POINTER_DOWN, (event) => {
 		const time = timeAt(event)
-		if (scratchByHand) {
+		if (scratchByHand || event.shiftKey) {
 			pointer = event.pointerId
 			canvas.setPointerCapture?.(event.pointerId)
 			device.dragScratch(time)
 		} else {
-			const found = device.slicePoints.findIndex((point) => point > time) - 1
-			selected = found < 0 ? device.sliceCount - 1 : found
+			selected = sliceAtTime(time)
 			bank = Math.floor(selected / PADS)
 			refresh()
 			void device.auditionChop(selected).catch((error) => device.fail(error))
 		}
 	})
 	canvas.addEventListener(EVENT_POINTER_MOVE, (event) => {
+		const time = timeAt(event)
 		if (event.pointerId === pointer) {
-			device.dragScratch(timeAt(event))
+			device.dragScratch(time)
+			hoverReadout.textContent = `Scratch · ${time.toFixed(2)}s`
+			return
+		}
+		const over = sliceAtTime(time)
+		if (over !== hovered) {
+			hovered = over
+			hoverReadout.textContent = `Chop ${over + 1} · ${time.toFixed(2)}s`
+			draw()
+		}
+	})
+	canvas.addEventListener(EVENT_POINTER_LEAVE, () => {
+		if (hovered !== -1) {
+			hovered = -1
+			hoverReadout.textContent = ""
+			draw()
 		}
 	})
 	const release = () => {
 		if (pointer !== undefined) {
 			pointer = undefined
 			device.dragScratch()
+			hoverReadout.textContent = ""
 		}
 	}
 	for (const type of [
@@ -453,10 +613,15 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		bankButton.disabled = banks < 2
 		const steps = device.steps
 		stepButtons.forEach((cell, index) => {
-			cell.textContent = stepText(steps[index])
-			cell.setAttribute("aria-label", `Step ${index + 1}: ${describeStep(steps[index])}`)
+			const step = steps[index]
+			cell.textContent = stepText(step)
+			cell.setAttribute("aria-label", `Step ${index + 1}: ${describeStep(step)}`)
 			cell.toggleAttribute("data-playing", index === playingStep)
+			cell.toggleAttribute("data-rest", step.slice < 0)
+			cell.toggleAttribute("data-reverse", step.reverse === true)
+			cell.toggleAttribute("data-roll", (step.roll ?? 1) > 1)
 		})
+		ledButton.setAttribute("aria-pressed", String(device.options.ledFilter))
 		draw()
 	}
 	const describe = () => {
@@ -464,7 +629,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			? "Synthesised Amen-style break"
 			: device.options.fileName
 		status.textContent = device.error || name
-		tempo.textContent = `${device.sourceBpm.toFixed(1)} BPM · ${device.bars} bars`
+		tempo.textContent = `${device.sourceBpm.toFixed(1)} BPM · ${device.bars}B`
 		canvas.setAttribute(
 			"aria-label",
 			`Waveform of ${name}, cut into ${device.sliceCount} chops`
@@ -485,12 +650,19 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		refresh()
 	}
 	const frame = (event: Event) => {
-		const detail = (event as CustomEvent<{ step?: number; position?: number }>).detail
+		const detail = (
+			event as CustomEvent<{ step?: number; position?: number; level?: number }>
+		).detail
 		if (detail.step !== undefined) {
 			stepButtons[playingStep]?.removeAttribute("data-playing")
 			playingStep = detail.step
 			stepButtons[playingStep]?.setAttribute("data-playing", "")
-		} else {
+		}
+		if (detail.level !== undefined) {
+			level = detail.level
+			updateVu()
+		}
+		if (detail.step === undefined) {
 			playhead = detail.position
 			draw()
 		}

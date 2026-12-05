@@ -1,10 +1,13 @@
-/* Workbench-era colours with a chunky tracker feel */
+/* Amiga Workbench 1.3 / Amigo sampler palette with a crisp tracker layout */
 .device-panel.amenator {
 	--amen-blue: #0055aa;
+	--amen-blue-dark: #003b7a;
 	--amen-white: #ffffff;
 	--amen-ink: #000022;
 	--amen-orange: #ff8800;
 	--amen-grey: #aaaaaa;
+	--amen-green: #22dd66;
+	--amen-red: #ff3333;
 	--ag-surface: var(--amen-ink);
 	--ag-surface-muted: var(--amen-ink);
 	--ag-text: var(--amen-white);
@@ -14,14 +17,17 @@
 	--ag-track: var(--amen-ink);
 	--ag-accent: var(--amen-orange);
 	--ag-on-accent: var(--amen-ink);
-	inline-size: min(100vw - 2rem, 26rem);
+	inline-size: min(100vw - 2rem, 32rem);
 	min-inline-size: min(100%, 24rem);
 	box-sizing: border-box;
 	padding: 0.5rem;
+	gap: 0.5rem;
 	background: var(--amen-blue);
 	color: var(--amen-white);
 	font-family: "Topaz", ui-monospace, "Cascadia Mono", monospace;
-	border: 2px solid var(--amen-white);
+	border: 2px solid;
+	border-color: var(--amen-white) var(--amen-ink) var(--amen-ink) var(--amen-white);
+	box-shadow: inset 0 0 0 1px var(--amen-blue-dark);
 }
 .amenator .device-panel {
 	grid-column: 1 / -1;
@@ -29,25 +35,88 @@
 .amenator .device-panel[hidden] {
 	display: none;
 }
+
+/* Workbench title bar */
 .amenator-title {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
 	gap: 0.5rem;
-	padding: 0.35rem 0.5rem;
-	background: var(--amen-white);
+	padding: 0.25rem 0.4rem;
+	background: repeating-linear-gradient(
+		to bottom,
+		var(--amen-white) 0 2px,
+		var(--amen-blue) 2px 4px
+	);
 	color: var(--amen-blue);
+	border: 2px solid var(--amen-ink);
+}
+.amenator-title-group,
+.amenator-title-meta {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	padding-inline: 0.3rem;
+	background: var(--amen-white);
 }
 .amenator-title h3 {
 	margin: 0;
-	font-size: 1rem;
-	letter-spacing: 0.15em;
+	font-size: 0.95rem;
+	letter-spacing: 0.14em;
+}
+.amenator-tempo {
+	font-size: 0.72rem;
+	font-weight: 700;
+	white-space: nowrap;
+}
+.amenator-gadget {
+	display: inline-block;
+	inline-size: 0.9rem;
+	block-size: 0.9rem;
+	border: 2px solid var(--amen-blue);
+	box-sizing: border-box;
+	position: relative;
+}
+.amenator-gadget-close::after {
+	content: "";
+	position: absolute;
+	inset: 3px;
+	background: var(--amen-blue);
+}
+.amenator-gadget-depth::after {
+	content: "";
+	position: absolute;
+	inset: 2px 4px 4px 2px;
+	border: 1px solid var(--amen-blue);
+	box-shadow: 2px 2px 0 var(--amen-blue);
+}
+.amenator-led-btn {
+	min-inline-size: 2.6rem !important;
+	min-block-size: 1.5rem !important;
+	padding: 0.1rem 0.35rem !important;
+	font-size: 0.65rem !important;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+}
+.amenator-led-btn[aria-pressed="true"] {
+	background: var(--amen-green) !important;
+	color: var(--amen-ink) !important;
+	box-shadow: 0 0 6px var(--amen-green);
+}
+
+/* CRT waveform screen & VU bar */
+.amenator-screen {
+	display: grid;
+	gap: 0.25rem;
+	padding: 0.35rem;
+	background: var(--amen-ink);
+	border: 2px solid;
+	border-color: var(--amen-ink) var(--amen-white) var(--amen-white) var(--amen-ink);
 }
 .amenator-wave {
 	display: block;
 	inline-size: 100%;
-	block-size: 10rem;
-	border: 2px solid var(--amen-ink);
+	block-size: 9.5rem;
 	cursor: pointer;
 	touch-action: manipulation;
 }
@@ -55,53 +124,149 @@
 	cursor: grab;
 	touch-action: none;
 }
+.amenator-vu {
+	display: grid;
+	grid-template-columns: repeat(12, 1fr);
+	gap: 2px;
+	block-size: 0.4rem;
+}
+.amenator-vu-seg {
+	background: rgba(255, 255, 255, 0.12);
+}
+.amenator-vu-seg[data-lit] {
+	background: var(--amen-green);
+}
+.amenator-vu-seg.amenator-vu-warm[data-lit] {
+	background: var(--amen-orange);
+}
+.amenator-vu-seg.amenator-vu-hot[data-lit] {
+	background: var(--amen-red);
+}
+.amenator-status-bar {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 0.5rem;
+	min-block-size: 1.1rem;
+}
 .amenator-status {
 	margin: 0;
-	font-size: 0.75rem;
+	font-size: 0.72rem;
 	overflow-wrap: anywhere;
 }
+.amenator-hover-readout {
+	font-size: 0.72rem;
+	color: var(--amen-orange);
+	white-space: nowrap;
+}
+
+/* Quick performance bar */
+.amenator-perf-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem;
+}
+.amenator-perf-bar ag-button {
+	flex: 1 1 5rem;
+}
+
+/* Sections */
 .amenator-section {
 	display: grid;
-	gap: 0.5rem;
+	gap: 0.45rem;
 	min-inline-size: 0;
 	margin: 0;
-	padding: 0.5rem;
-	border: 2px solid var(--amen-white);
+	padding: 0.45rem;
+	border: 2px solid;
+	border-color: var(--amen-white) var(--amen-ink) var(--amen-ink) var(--amen-white);
 }
 .amenator-section legend {
-	padding-inline: 0.35rem;
+	padding-inline: 0.4rem;
 	background: var(--amen-orange);
 	color: var(--amen-ink);
+	font-size: 0.78rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+}
+.amenator-controls-grid {
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
 }
 .amenator-row {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.5rem;
+	gap: 0.4rem;
 }
+
+/* Pads */
 .amenator-pads {
 	display: grid;
-	grid-template-columns: repeat(4, minmax(var(--control-height, 44px), 1fr));
+	grid-template-columns: repeat(4, minmax(var(--control-height, 40px), 1fr));
 	gap: 0.25rem;
 }
 .amenator-scratches {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Tracker pattern editor */
+.amenator-seq-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0.35rem;
+}
+.amenator-tool-group,
+.amenator-ops-group {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem;
 }
 .amenator-steps {
 	display: grid;
-	grid-template-columns: repeat(8, minmax(var(--control-height, 44px), 1fr));
+	grid-template-columns: 1.75rem repeat(8, minmax(2.1rem, 1fr));
 	gap: 2px;
+	align-items: stretch;
 	overflow-x: auto;
 }
+.amenator-bar-label {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 0.68rem;
+	font-weight: 700;
+	background: var(--amen-ink);
+	color: var(--amen-orange);
+	border: 1px solid var(--amen-blue-dark);
+}
+.amenator-steps ag-button button {
+	min-inline-size: 2.1rem;
+	min-block-size: 2.25rem;
+	font-size: 0.7rem;
+	padding: 0.15rem;
+}
+.amenator-steps ag-button button[data-rest] {
+	background: var(--amen-ink);
+	color: var(--amen-grey);
+}
+.amenator-steps ag-button button[data-reverse]:not([data-playing]) {
+	background: #d8c8ff;
+}
+.amenator-steps ag-button button[data-roll]:not([data-playing]) {
+	box-shadow: inset 0 -3px 0 var(--amen-orange);
+}
+
+/* Buttons & disclosures */
 .amenator ag-button button,
 .amenator summary {
-	min-inline-size: var(--control-height, 44px);
-	min-block-size: var(--control-height, 44px);
+	min-inline-size: var(--control-height, 40px);
+	min-block-size: var(--control-height, 40px);
 }
 .amenator ag-button button {
 	inline-size: 100%;
-	padding: 0.25rem;
+	padding: 0.25rem 0.4rem;
 	font: inherit;
 	font-size: 0.75rem;
+	font-weight: 600;
 	background: var(--amen-grey);
 	color: var(--amen-ink);
 	border: 2px solid;
@@ -110,7 +275,7 @@
 	cursor: pointer;
 }
 .amenator ag-button button:disabled {
-	opacity: 0.5;
+	opacity: 0.45;
 	cursor: default;
 }
 .amenator ag-button button[aria-pressed="true"],
@@ -131,13 +296,29 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 0.5rem;
-	min-block-size: var(--control-height, 44px);
+	min-block-size: var(--control-height, 40px);
 	cursor: pointer;
+}
+.amenator-details {
+	border: 2px solid;
+	border-color: var(--amen-white) var(--amen-ink) var(--amen-ink) var(--amen-white);
+	padding-inline: 0.45rem;
+}
+.amenator-details-body {
+	padding-block-end: 0.45rem;
 }
 .amenator summary {
 	display: flex;
 	align-items: center;
+	font-size: 0.8rem;
+	font-weight: 700;
 	cursor: pointer;
+}
+.amenator-midi-help {
+	margin: 0;
+	font-size: 0.72rem;
+	line-height: 1.4;
+	opacity: 0.9;
 }
 
 @supports (color: color-contrast(white vs black, white)) {

@@ -15,9 +15,12 @@ export interface AmenStep {
 export const AMEN_PATTERNS = {
 	original: "Original",
 	jungle: "Jungle chop",
+	twostep: "2-step DnB",
 	roller: "Roller",
+	chopper: "Amen chopper",
 	halftime: "Half time",
 	stutter: "Ragga stutter",
+	reverse: "Reverse jungle",
 	random: "Random chop",
 	custom: "Custom"
 } as const
@@ -26,10 +29,13 @@ export type AmenPattern = keyof typeof AMEN_PATTERNS
 // "-" rest, "r" reversed, "*2" / "*4" retriggered
 const WRITTEN: Record<Exclude<AmenPattern, "original" | "random" | "custom">, string> = {
 	jungle: "0 1 2 3 0 1 5 6  8 9 2 3 12 5 6 7*2  16 17 10 11 4 5 22r 23  24 25 6*2 6*2 28 29 14 14*4",
+	twostep: "0 1 2 3 4 0 2 3  8 9 10 11 12 8 10 14*2  0 1 2 3 4 0 2 3  16 17 26 27 28 26 30*2 30*4",
 	roller: "0 1 2 3 4 3 6 5  0 1 10 3 12 11 6 7  0 1 2 3 4 3 6 5  16 17 2 19 28 13 30 31*2",
+	chopper: "0 2 2*2 3 0 2 6*2 7  8 10 10*2 11 2*2 2 6*4 7  16 18 18*2 19 26 27 22*2 23  24 26*2 26*2 27 28 30*2 30*4 31r",
 	halftime: "0 - 1 - 2 - 3 -  8 - 9 - 10 - 11 -  16 - 17 - 18 - 19 -  24 - 25 - 26 - 27*2 27r",
 	stutter:
-		"0 0 2 2*2 4 4 6 2*2  0 0*2 10 10 4 6*4 6 7  0 0 2 2*2 4 4 6 2*2  26 26*2 26*4 26*4 28 29r 28 30*4"
+		"0 0 2 2*2 4 4 6 2*2  0 0*2 10 10 4 6*4 6 7  0 0 2 2*2 4 4 6 2*2  26 26*2 26*4 26*4 28 29r 28 30*4",
+	reverse: "0 1 2r 3 4 5r 6 7  8 9 10 11r 12 13 14r*2 15  16 17 18r 19 4r 5 22r 23  24 25 26r*2 27 28r 29 30*2 31r"
 }
 
 export function parsePattern(text: string): AmenStep[] {
@@ -74,6 +80,44 @@ export function patternSteps(pattern: AmenPattern, custom: readonly AmenStep[]):
 	return pattern === "original" || pattern === "random"
 		? originalSteps()
 		: parsePattern(WRITTEN[pattern])
+}
+
+/** Generate a musical jungle/breakbeat custom pattern that keeps kick & snare anchors. */
+export function randomisePattern(sliceCount: number, seed: number): AmenStep[] {
+	const count = Math.max(1, Math.min(64, sliceCount))
+	const bars = Math.max(1, Math.floor(count / 8))
+	const random = seededRandom(seed)
+	return Array.from({ length: AMEN_PATTERN_STEPS }, (_, index) => {
+		const beat = index % 8
+		const bar = Math.floor(random() * bars)
+		// Anchor downbeat kicks (beat 0) and main snare hits (beat 2, 6) most of the time
+		const isAnchor = beat === 0 || beat === 2 || beat === 6
+		let slice: number
+		if (isAnchor && random() < 0.75) {
+			slice = (beat + bar * 8) % count
+		} else if (random() < 0.08 && !isAnchor) {
+			return { slice: -1, reverse: false, roll: 1 }
+		} else {
+			slice = Math.floor(random() * count)
+		}
+		const reverse = !isAnchor && random() < 0.16
+		const roll: 1 | 2 | 4 =
+			beat === 7 && random() < 0.45
+				? random() < 0.5
+					? 4
+					: 2
+				: random() < 0.14
+					? 2
+					: 1
+		return { slice, reverse, roll }
+	})
+}
+
+/** Rotate a 32-step pattern left or right by `delta` steps. */
+export function rotatePattern(steps: readonly AmenStep[], delta: number): AmenStep[] {
+	const len = steps.length || AMEN_PATTERN_STEPS
+	const shift = ((delta % len) + len) % len
+	return Array.from({ length: len }, (_, i) => ({ ...steps[(i - shift + len) % len] }))
 }
 
 export interface AmenStepRequest {

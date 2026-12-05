@@ -40,6 +40,12 @@ export interface AmenatorSettings {
 	grain: number
 	/** Semitones. */
 	pitch: number
+	/** Chop gate/decay fraction (0.15 = tight, 1 = full). */
+	decay: number
+	/** Bipolar DJ filter: -1 low-pass, 0 neutral, +1 high-pass. */
+	filter: number
+	/** Pre-Paula overdrive / crunch (0..1). */
+	drive: number
 	chaos: number
 	machine: keyof typeof AMEN_MACHINES
 	paulaRate: keyof typeof AMEN_PAULA_RATES
@@ -64,6 +70,9 @@ export const AMEN_RANGES = {
 	volume: [0, 1.5],
 	grain: [8, 80],
 	pitch: [-12, 12],
+	decay: [0.15, 1],
+	filter: [-1, 1],
+	drive: [0, 1],
 	chaos: [0, 1],
 	width: [0, 1],
 	start: [0, 600],
@@ -76,6 +85,9 @@ export const DEFAULT_AMENATOR_SETTINGS: Readonly<AmenatorSettings> = {
 	stretch: "stretch",
 	grain: 30,
 	pitch: 0,
+	decay: 1,
+	filter: 0,
+	drive: 0.15,
 	chaos: 0.1,
 	machine: "a500",
 	paulaRate: "16574",

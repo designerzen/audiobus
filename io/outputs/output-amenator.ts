@@ -21,8 +21,11 @@ import {
 	audibleRegion,
 	chopPoints,
 	guessBars,
+	originalSteps,
 	patternSteps,
 	planStep,
+	randomisePattern,
+	rotatePattern,
 	type AmenStep,
 	type Region
 } from "./amenator/amen-pattern.ts"
@@ -181,6 +184,25 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 		this.configure({ pattern: "custom", steps })
 	}
 
+	/** Generate a new musical jungle chop pattern into custom. */
+	randomisePattern(): void {
+		this.reshuffle()
+		this.configure({
+			pattern: "custom",
+			steps: randomisePattern(this.sliceCount, this.seed)
+		})
+	}
+
+	/** Reset the pattern editor back to straight original chops. */
+	resetPattern(): void {
+		this.configure({ pattern: "custom", steps: originalSteps() })
+	}
+
+	/** Rotate the current pattern left or right by `delta` eighth-note steps. */
+	rotatePattern(delta: number): void {
+		this.configure({ pattern: "custom", steps: rotatePattern(this.steps, delta) })
+	}
+
 	/** New random choices for the same chaos amount. */
 	reshuffle(): void {
 		this.seed = (this.seed + 0x6d2b) >>> 0
@@ -332,7 +354,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 	}
 
 	private sendSound(): void {
-		const { machine, ledFilter, eightBit, paulaRate, width } = this.settings
+		const { machine, ledFilter, eightBit, paulaRate, width, drive, filter } = this.settings
 		this.node?.port.postMessage({
 			type: "sound",
 			sound: {
@@ -340,7 +362,9 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 				led: ledFilter,
 				bits: eightBit ? 8 : 0,
 				rate: Number(paulaRate),
-				width
+				width,
+				drive,
+				filter
 			}
 		})
 	}
@@ -373,7 +397,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 		const slice = ((step.slice % this.sliceCount) + this.sliceCount) % this.sliceCount
 		const start = this.points[slice]
 		const length = this.points[slice + 1] - start
-		const { stretch, grain, pitch } = this.settings
+		const { stretch, grain, pitch, decay } = this.settings
 		const tune = 2 ** (pitch / 12)
 		// The time one chop should occupy at the transport tempo
 		const eighth = this.bpm ? 30 / this.bpm : length
@@ -390,6 +414,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 				rate: stretch === "repitch" ? (length / eighth) * tune : tune,
 				speed: length / eighth,
 				grain: stretch === "stretch" ? grain / 1000 : 0,
+				decay,
 				reverse: step.reverse === true,
 				pan: slice % 2 ? 1 : -1,
 				gain: gain * (1 - hit * 0.08)
@@ -469,7 +494,12 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 			return
 		}
 		const rate = 2 ** (semitones / 12)
-		const length = this.settings.stab === "hoover" ? 0.9 : 0.6
+		const length =
+			this.settings.stab === "hoover" ||
+			this.settings.stab === "reese" ||
+			this.settings.stab === "dub"
+				? 0.95
+				: 0.6
 		this.node?.port.postMessage({
 			type: "play",
 			group: "stab",
@@ -567,7 +597,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 		this.activity = 0
 		this.fillRequested = false
 		this.node?.port.postMessage({ type: "stop" })
-		this.dispatchEvent(new CustomEvent(EVENT_FRAME, { detail: { step: -1 } }))
+		this.dispatchEvent(new CustomEvent(EVENT_FRAME, { detail: { step: -1, level: 0 } }))
 	}
 	allNotesOff(): void {
 		this.stopClock()
@@ -605,6 +635,9 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 				select("stretch", "Stretch", AMEN_STRETCH_MODES),
 				range("volume", "Volume", 0.01),
 				range("pitch", "Pitch", 1),
+				range("decay", "Chop tightness", 0.01),
+				range("filter", "DJ filter", 0.01),
+				range("drive", "Drive", 0.01),
 				range("chaos", "Chaos", 0.01),
 				range("grain", "Stretch cycle (ms)", 1),
 				range("width", "Stereo width", 0.01),

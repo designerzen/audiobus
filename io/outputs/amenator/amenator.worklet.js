@@ -25,6 +25,8 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 		this.alive = true
 		this.fadeFrames = Math.max(1, Math.round(sampleRate * 0.002))
 		this.sinceReport = 0
+		this.peak = 0
+		this.reportedLevel = 0
 		this.phase = 1
 		this.held = [0, 0]
 		this.rc = [0, 0]
@@ -32,7 +34,20 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			[0, 0, 0, 0],
 			[0, 0, 0, 0]
 		]
-		this.sound = { machine: "a500", led: false, bits: 8, rate: 16574, width: 0.35 }
+		// State-variable filter (LP / BP) per channel for the bipolar DJ filter
+		this.svf = [
+			[0, 0],
+			[0, 0]
+		]
+		this.sound = {
+			machine: "a500",
+			led: false,
+			bits: 8,
+			rate: 16574,
+			width: 0.35,
+			drive: 0,
+			filter: 0
+		}
 		this.rcCoefficient = 1 - Math.exp((-2 * Math.PI * 4900) / sampleRate)
 		const omega = (2 * Math.PI * 3275) / sampleRate
 		const alpha = Math.sin(omega) / Math.SQRT2
@@ -78,7 +93,7 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 		if (this.drag?.slot === data.slot) {
 			this.drag.target = target
 		} else {
-			this.drag = { slot: data.slot, target, current: target }
+			this.drag = { slot: data.slot, target, current: target, speed: 0 }
 		}
 	}
 	release(voice) {
@@ -108,6 +123,7 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			span: length,
 			total,
 			shapeFrames: total,
+			decay: typeof event.decay === "number" ? event.decay : 1,
 			age: 0,
 			step: ((event.rate ?? 1) * slot.rate) / sampleRate,
 			advance: ((event.speed ?? 1) * slot.rate) / sampleRate,
@@ -140,17 +156,25 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 				(voice.age + 1) / this.fadeFrames,
 				(voice.total - voice.age) / this.fadeFrames
 			)
+		// Optional chop tightness / decay envelope
+		if (voice.decay < 0.99 && voice.group === "break") {
+			const progress = voice.age / voice.total
+			if (progress > voice.decay) {
+				const tail = (progress - voice.decay) / (1 - voice.decay)
+				gain *= Math.max(0, (1 - tail) * (1 - tail))
+			}
+		}
 		let first
 		let second
 		let blend = 1
 		if (voice.type === "scratch") {
 			const shape = SCRATCHES[voice.shape] ?? SCRATCHES.baby
 			const [position, gate] = shape(voice.age / voice.shapeFrames)
-			voice.gate = voice.gate === undefined ? gate : voice.gate + (gate - voice.gate) * 0.05
+			voice.gate = voice.gate === undefined ? gate : voice.gate + (gate - voice.gate) * 0.14
 			gain *= voice.gate
 			first = this.at(voice, position * (voice.span - 1))
 		} else if (voice.grainFrames > 0) {
-			// Cyclic timestretch as on early samplers: fixed grains, no correlation search
+			// Cyclic timestretch as on early samplers, with smooth cosine grain crossfades
 			const grain = voice.grainFrames
 			const index = Math.floor(voice.age / grain)
 			const phase = voice.age - index * grain
@@ -159,9 +183,9 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 				return false
 			}
 			first = this.at(voice, origin + phase * voice.step)
-			const fade = Math.min(this.fadeFrames * 2, grain >> 1)
+			const fade = Math.min(Math.max(this.fadeFrames * 2, grain >> 2), grain >> 1)
 			if (index > 0 && phase < fade) {
-				blend = phase / fade
+				blend = 0.5 - 0.5 * Math.cos((Math.PI * phase) / fade)
 				second = this.at(
 					voice,
 					(index - 1) * grain * voice.advance + (grain + phase) * voice.step
@@ -188,14 +212,37 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 		voice.age++
 		return true
 	}
-	/** Sample-and-hold at the Paula rate, 8-bit steps, then the machine's output filters. */
-	paula(channel, value, latch) {
-		const { machine, led, bits } = this.sound
-		if (machine === "clean") {
+	/** Bipolar DJ state-variable filter: negative = LP, positive = HP, near zero = bypass. */
+	djFilter(channel, value) {
+		const amount = this.sound.filter || 0
+		if (Math.abs(amount) < 0.02) {
 			return value
 		}
+		const state = this.svf[channel]
+		const cutoff =
+			amount < 0
+				? 180 * Math.pow(100, 1 + amount) // 180 Hz .. 18 kHz
+				: 45 * Math.pow(110, amount) // 45 Hz .. 5 kHz
+		const f = Math.min(0.82, 2 * Math.sin((Math.PI * Math.min(cutoff, sampleRate * 0.42)) / sampleRate))
+		const q = 0.72
+		const hp = value - state[0] - q * state[1]
+		state[1] += f * hp
+		state[0] += f * state[1]
+		return amount < 0 ? state[0] : hp
+	}
+	/** Overdrive, sample-and-hold at the Paula rate, 8-bit steps, then the machine's output filters. */
+	paula(channel, value, latch) {
+		const { machine, led, bits, drive } = this.sound
+		let sample = this.djFilter(channel, value)
+		if (drive > 0.01) {
+			const boost = 1 + drive * 3.5
+			sample = Math.tanh(sample * boost) / Math.tanh(boost)
+		}
+		if (machine === "clean") {
+			return sample
+		}
 		if (latch) {
-			const clipped = Math.max(-1, Math.min(1, value))
+			const clipped = Math.max(-1, Math.min(1, sample))
 			this.held[channel] = bits === 8 ? Math.round(clipped * 127) / 127 : clipped
 		}
 		let out = this.held[channel]
@@ -241,17 +288,18 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			}
 			if (this.drag) {
 				const slot = this.slots.get(this.drag.slot)
-				const move = (this.drag.target - this.drag.current) / (sampleRate * 0.03)
+				const move = (this.drag.target - this.drag.current) / (sampleRate * 0.025)
 				this.drag.current += move
 				// A record that is not moving is silent
-				const speed = Math.min(1, Math.abs((move * sampleRate) / slot.rate) * 4)
+				const targetSpeed = Math.min(1, Math.abs((move * sampleRate) / slot.rate) * 4.5)
+				this.drag.speed += (targetSpeed - this.drag.speed) * 0.15
 				for (let channel = 0; channel < 2; channel++) {
-					mix[channel + 2] += this.read(slot, channel, this.drag.current) * speed
+					mix[channel + 2] += this.read(slot, channel, this.drag.current) * this.drag.speed
 				}
 				this.drag.position = this.drag.current / slot.rate
 			}
 			// The break drops out under a scratch, as if the fader cut across to it
-			this.duck += ((scratching ? 1 : 0) - this.duck) * 0.02
+			this.duck += ((scratching ? 1 : 0) - this.duck) * 0.025
 			this.phase += this.sound.rate / sampleRate
 			const latch = this.phase >= 1
 			if (latch) {
@@ -259,11 +307,16 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			}
 			for (let channel = 0; channel < output.length; channel++) {
 				const side = Math.min(1, channel)
-				output[channel][frame] = this.paula(
+				const outSample = this.paula(
 					side,
 					mix[side] * (1 - this.duck) + mix[side + 2],
 					latch
 				)
+				output[channel][frame] = outSample
+				const abs = Math.abs(outSample)
+				if (abs > this.peak) {
+					this.peak = abs
+				}
 			}
 		}
 		this.sinceReport += output[0].length
@@ -271,9 +324,12 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			this.sinceReport = 0
 			const voice = this.voices.findLast((voice) => voice.slot === "break")
 			const position = this.drag?.slot === "break" ? this.drag.position : voice?.position
-			if (position !== this.reported) {
+			const level = Math.round(Math.min(1, this.peak) * 100) / 100
+			this.peak = 0
+			if (position !== this.reported || level !== this.reportedLevel) {
 				this.reported = position
-				this.port.postMessage({ type: "position", position })
+				this.reportedLevel = level
+				this.port.postMessage({ type: "position", position, level })
 			}
 		}
 		return true

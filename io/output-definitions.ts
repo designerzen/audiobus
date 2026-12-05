@@ -233,7 +233,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		name: "Amenator",
 		description:
 			"Adds the Amen break in time with your track, with Amiga-style chops, timestretch, stabs and scratches",
-		icon: "/icons/device-drums.svg",
+		icon: "/icons/output-amenator.svg",
 		category: "Synthesis"
 	},
 	[OUTPUT_TYPES.MOOG]: {
