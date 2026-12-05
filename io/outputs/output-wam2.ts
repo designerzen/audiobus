@@ -1,6 +1,8 @@
 import {
+	EVENT_CLICK,
 	EVENT_CONFIGURATION_CHANGED,
-	EVENT_CONTROL_SCHEMA_CHANGED
+	EVENT_CONTROL_SCHEMA_CHANGED,
+	EVENT_INPUT
 } from "../../events/event-constants"
 import { commandToMidi } from "../../midi/midi-command-conversion"
 import { initializeHost, WAM_MIDI_EVENT, WAM_AUTOMATION_EVENT } from "../../wam/host"
@@ -11,6 +13,7 @@ import type {
 	UiDescriptor
 } from "control-surface/types"
 import { installComponentUi, subscribeControls } from "../component-ui"
+import { devicePanel, gadgetInput, gadgetSelect } from "../device-controls"
 import wam2Registry, { type WAM2PluginDescriptor } from "../../wam/registry"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
 import type { IAudioOutput } from "./output-interface"
@@ -18,6 +21,7 @@ import type { IAudioOutput } from "./output-interface"
 export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 	static ID = 0
 	readonly uuid = `Output-WAM-${OutputWAM2.ID++}`
+	readonly requiresConnectionControl = false
 	protected context: AudioContext
 	protected label = "WAM2"
 	protected acceptsPluginUrl = true
@@ -28,6 +32,7 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 	#name: string
 	#connecting: Promise<void> | null = null
 	#container: HTMLElement | null = null
+	#pickerHost: HTMLElement | null = null
 	#pluginGui: HTMLElement | null = null
 	#guiHost: HTMLElement | null = null
 	#showingGui: Promise<void> = Promise.resolve()
@@ -331,8 +336,19 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 		this.#showingGui = shown
 		return shown
 	}
+	get settingsMenuLabel(): string | undefined {
+		if (!this.showPluginBrowser) {
+			return undefined
+		}
+		return this.#url || this.isConnected
+			? `Change ${this.label} instrument…`
+			: `Load ${this.label} instrument…`
+	}
 	private async replacePluginGui() {
 		await this.destroyPluginGui()
+		if (this.#pickerHost) {
+			this.#pickerHost.hidden = Boolean(this.#url || this.isConnected)
+		}
 		if (this.#guiHost && this.#plugin?.createGui) {
 			this.#pluginGui = await this.#plugin.createGui()
 			if (this.#pluginGui) {
@@ -340,45 +356,92 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 			}
 		}
 	}
-	async createGui(): Promise<HTMLElement> {
-		if (this.#container) {
-			return this.#container
-		}
-		const container = document.createElement("div")
-		if (!this.showPluginBrowser) {
-			this.#container = container
-			this.#guiHost = container
-			await this.showPluginGui()
-			return container
-		}
-		const search = document.createElement("input")
-		search.type = "search"
-		search.placeholder = `Search ${this.label} instruments`
-		search.setAttribute("aria-label", search.placeholder)
-		const select = document.createElement("select")
-		select.setAttribute("aria-label", `${this.label} instrument`)
+	async createSettingsGui(): Promise<HTMLElement> {
+		const panel = devicePanel()
+		const status = document.createElement("p")
+		status.setAttribute("role", "status")
+		const plugins = await this.availablePlugins()
+		let selectedId =
+			plugins.find((p) => wam2Registry.getPluginUrl(p) === this.#url)?.identifier ??
+			plugins[0]?.identifier ??
+			""
+
+		const searchField = gadgetInput(`Search ${this.label} instruments`)
+		searchField.control.type = "search"
+		searchField.control.placeholder = `Filter ${this.label} instruments…`
+
+		const selectSlot = document.createElement("div")
+		selectSlot.className = "wam-select-slot"
+
 		const load = document.createElement("button")
 		load.type = "button"
 		load.textContent = "Load instrument"
-		const status = document.createElement("p")
-		status.setAttribute("role", "status")
-		this.#guiHost = document.createElement("div")
-		container.append(search, select, load, status, this.#guiHost)
+
+		const renderSelect = () => {
+			const query = searchField.control.value.trim().toLowerCase()
+			const filtered = plugins.filter((p) =>
+				`${p.name} ${p.vendor} ${p.description}`.toLowerCase().includes(query)
+			)
+			if (!filtered.some((p) => p.identifier === selectedId)) {
+				selectedId = filtered[0]?.identifier ?? ""
+			}
+			const choices = filtered.map((plugin) => ({
+				name: plugin.vendor ? `${plugin.name} — ${plugin.vendor}` : plugin.name,
+				value: plugin.identifier
+			}))
+			const picker = gadgetSelect(
+				`${this.label} instrument`,
+				choices,
+				selectedId,
+				(value) => {
+					selectedId = value
+				}
+			)
+			selectSlot.replaceChildren(picker.host)
+			load.disabled = choices.length === 0
+		}
+		searchField.control.addEventListener(EVENT_INPUT, renderSelect)
+		load.addEventListener(EVENT_CLICK, async () => {
+			const plugin = plugins.find((p) => p.identifier === selectedId)
+			if (!plugin) {
+				return
+			}
+			load.disabled = true
+			status.textContent = `Loading ${plugin.name}…`
+			try {
+				await this.loadPlugin(plugin)
+				status.textContent = `${plugin.name} ready`
+				syncConnectionButton()
+			} catch (error) {
+				status.textContent = `Unable to load ${plugin.name}: ${error instanceof Error ? error.message : error}`
+			} finally {
+				load.disabled = false
+			}
+		})
+
+		const browserGroup = document.createElement("fieldset")
+		const browserLegend = document.createElement("legend")
+		browserLegend.textContent = `${this.label} catalog`
+		browserGroup.append(browserLegend, searchField.host, selectSlot, load)
+		panel.append(browserGroup)
+
 		if (this.acceptsPluginUrl) {
-			const url = document.createElement("input")
-			url.type = "url"
-			url.placeholder = "WAM2 plugin URL"
-			url.setAttribute("aria-label", url.placeholder)
+			const urlGroup = document.createElement("fieldset")
+			const urlLegend = document.createElement("legend")
+			urlLegend.textContent = "Custom plugin URL"
+			const urlField = gadgetInput("WAM2 plugin URL")
+			urlField.control.type = "url"
+			urlField.control.placeholder = "https://…"
 			const customLoad = document.createElement("button")
 			customLoad.type = "button"
 			customLoad.textContent = "Load plugin URL"
-			customLoad.addEventListener("click", async () => {
-				if (!url.reportValidity() || !url.value.trim()) {
+			customLoad.addEventListener(EVENT_CLICK, async () => {
+				if (!urlField.control.reportValidity() || !urlField.control.value.trim()) {
 					return
 				}
 				customLoad.disabled = load.disabled = true
 				try {
-					const path = new URL(url.value.trim()).href
+					const path = new URL(urlField.control.value.trim()).href
 					await this.loadPlugin({
 						identifier: path,
 						name: "Custom WAM2",
@@ -389,48 +452,65 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 						path
 					})
 					status.textContent = `${this.name} ready`
+					syncConnectionButton()
 				} catch (error) {
 					status.textContent = `Unable to load plugin: ${error instanceof Error ? error.message : error}`
 				} finally {
 					customLoad.disabled = load.disabled = false
 				}
 			})
-			container.append(url, customLoad)
+			urlGroup.append(urlLegend, urlField.host, customLoad)
+			panel.append(urlGroup)
 		}
-		const plugins = await this.availablePlugins()
-		const render = () => {
-			select.replaceChildren()
-			for (const plugin of plugins.filter((p) =>
-				`${p.name} ${p.vendor} ${p.description}`
-					.toLowerCase()
-					.includes(search.value.toLowerCase())
-			)) {
-				const option = document.createElement("option")
-				option.value = plugin.identifier
-				option.textContent = `${plugin.name} — ${plugin.vendor}`
-				option.selected = wam2Registry.getPluginUrl(plugin) === this.#url
-				select.append(option)
+
+		const connectionBtn = document.createElement("button")
+		connectionBtn.type = "button"
+		const syncConnectionButton = () => {
+			if (this.isConnected) {
+				connectionBtn.hidden = false
+				connectionBtn.textContent = `Disconnect ${this.name}`
+			} else if (this.#url) {
+				connectionBtn.hidden = false
+				connectionBtn.textContent = `Reconnect ${this.name}`
+			} else {
+				connectionBtn.hidden = true
 			}
-			load.disabled = select.options.length === 0
 		}
-		search.addEventListener("input", render)
-		load.addEventListener("click", async () => {
-			const plugin = plugins.find((p) => p.identifier === select.value)
-			if (!plugin) {
-				return
-			}
-			load.disabled = true
-			status.textContent = `Loading ${plugin.name}…`
+		connectionBtn.addEventListener(EVENT_CLICK, async () => {
+			connectionBtn.disabled = true
 			try {
-				await this.loadPlugin(plugin)
-				status.textContent = `${plugin.name} ready`
+				if (this.isConnected) {
+					await this.disconnect()
+					status.textContent = `${this.name} disconnected`
+				} else if (this.#url) {
+					await this.connect()
+					status.textContent = `${this.name} connected`
+				}
 			} catch (error) {
-				status.textContent = `Unable to load ${plugin.name}: ${error instanceof Error ? error.message : error}`
+				status.textContent = error instanceof Error ? error.message : String(error)
 			} finally {
-				load.disabled = false
+				connectionBtn.disabled = false
+				syncConnectionButton()
 			}
 		})
-		render()
+		syncConnectionButton()
+		panel.append(connectionBtn, status)
+		renderSelect()
+		return panel
+	}
+	async createGui(): Promise<HTMLElement> {
+		if (this.#container) {
+			return this.#container
+		}
+		const container = document.createElement("div")
+		this.#guiHost = document.createElement("div")
+		if (this.showPluginBrowser && !this.#url && !this.isConnected) {
+			this.#pickerHost = document.createElement("div")
+			this.#pickerHost.append(await this.createSettingsGui())
+			container.append(this.#pickerHost, this.#guiHost)
+		} else {
+			container.append(this.#guiHost)
+		}
 		this.#container = container
 		await this.showPluginGui()
 		return container
@@ -439,6 +519,7 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 		await this.destroyPluginGui()
 		this.#container?.remove()
 		this.#container = null
+		this.#pickerHost = null
 		this.#guiHost = null
 	}
 }

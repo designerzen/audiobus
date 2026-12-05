@@ -40,6 +40,9 @@ export interface IAudioOutput extends ComponentUi {
 	disconnect?(): Promise<void | Function> | Function
 	createGui?(): Promise<HTMLElement>
 	destroyGui?(): Promise<void>
+	/** Label for an optional secondary settings dialog in the node header's menu. */
+	readonly settingsMenuLabel?: string
+	createSettingsGui?(): HTMLElement | Promise<HTMLElement>
 
 	hasMidiOutput?(): boolean
 	hasAudioOutput?(): boolean
