@@ -443,20 +443,14 @@ export default class OutputSuperSonic implements IAudioOutput {
 	async loadSynthDefs(names: string[]): Promise<Record<string, any>> {
 		const ss = this.getSupersonic()
 
-		const results = await ss.loadSynthDefs(names)
-
-		// Log results and validate
-		let successCount = 0
-		for (const [name, result] of Object.entries(results)) {
-			if (result.success) {
-				console.info(`Loaded synthdef: ${name}`)
-				successCount++
-			} else {
-				console.error(`Failed to load synthdef ${name}:`, result.error)
-			}
+		const loaded = await ss.loadSynthDefs(names)
+		const results: Record<string, { success: boolean; size: number }> = {}
+		for (const item of loaded) {
+			console.info(`Loaded synthdef: ${item.name}`)
+			results[item.name] = { success: true, size: item.size }
 		}
 
-		console.info(`Loaded ${successCount}/${names.length} synthdefs`)
+		console.info(`Loaded ${loaded.length}/${names.length} synthdefs`)
 		return results
 	}
 

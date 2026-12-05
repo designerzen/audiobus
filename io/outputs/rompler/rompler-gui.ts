@@ -263,7 +263,9 @@ export class RomplerGui {
 
 		this.current.type = "button"
 		this.current.setAttribute("aria-expanded", "false")
-		this.current.addEventListener(EVENT_CLICK, () => this.showLibrary(this.library.hidden))
+		this.current.addEventListener(EVENT_CLICK, () =>
+			this.showLibrary(Boolean(this.library.hidden))
+		)
 		const wrapper = element("div", "rompler-source")
 		wrapper.append(this.current, this.library)
 		return wrapper

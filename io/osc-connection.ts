@@ -92,7 +92,7 @@ export class OscConnection {
 			this.disconnect()
 			return
 		}
-		this.socket!.send(bytes)
+		this.socket!.send(bytes as Uint8Array<ArrayBuffer>)
 	}
 	disconnect(): void {
 		this.rejectPending?.(new Error("OSC bridge disconnected"))
