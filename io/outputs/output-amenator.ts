@@ -31,6 +31,7 @@ import {
 } from "./amenator/amen-pattern.ts"
 import {
 	AMEN_MACHINES,
+	AMEN_QUANTISE,
 	AMEN_NOTE_MODES,
 	AMEN_PAULA_RATES,
 	AMEN_RANGES,
@@ -88,6 +89,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 	/** Advances on stop, so presses still waiting for the audio to wake are dropped. */
 	private playback = 0
 	private lastStep?: number
+	private clock?: { step: number; at: number; duration: number }
 	private bpm?: number
 	private activity = 0
 	private fillRequested = false
@@ -393,7 +395,13 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 		)
 	}
 
-	private playChop(step: AmenStep, at: number, duration: number, gain: number): void {
+	private playChop(
+		step: AmenStep,
+		at: number,
+		duration: number,
+		gain: number,
+		manual = false
+	): void {
 		const slice = ((step.slice % this.sliceCount) + this.sliceCount) % this.sliceCount
 		const start = this.points[slice]
 		const length = this.points[slice + 1] - start
@@ -405,6 +413,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 		for (let hit = 0; hit < roll; hit++) {
 			this.node?.port.postMessage({
 				type: "play",
+				manual,
 				group: "break",
 				slot: "break",
 				at: at + (hit * duration) / roll,
@@ -437,6 +446,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 			return
 		}
 		this.lastStep = tick.step
+		this.clock = { step: tick.step, at: tick.triggerAt, duration: tick.stepDuration }
 		this.bpm = tick.bpm
 		this.activity *= 0.93
 		// Chops are eighth notes; the transport ticks in sixteenths
@@ -486,7 +496,15 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 				: this.settings.stretch === "repitch" && this.bpm
 					? 30 / this.bpm / 2 ** (this.settings.pitch / 12)
 					: length / 2 ** (this.settings.pitch / 12)
-		this.playChop({ slice }, Math.max(this.context.currentTime, at ?? 0), duration, gain)
+		let when = Math.max(this.context.currentTime, at ?? 0)
+		const clock = this.clock
+		if (this.settings.quantise !== "off" && clock && when - clock.at < clock.duration * 4) {
+			const interval = 16 / Number(this.settings.quantise)
+			const currentStep = clock.step + (when - clock.at) / clock.duration
+			const targetStep = Math.ceil((currentStep - 1e-7) / interval) * interval
+			when = Math.max(when, clock.at + (targetStep - clock.step) * clock.duration)
+		}
+		this.playChop({ slice }, when, duration, gain, true)
 	}
 
 	async playStab(semitones = 0, gain = 1, at?: number): Promise<void> {
@@ -593,6 +611,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 	stopClock(): void {
 		this.playback++
 		this.lastStep = undefined
+		this.clock = undefined
 		this.bpm = undefined
 		this.activity = 0
 		this.fillRequested = false
@@ -632,6 +651,7 @@ export default class OutputAmenator extends EventTarget implements IAudioOutput 
 			title: this.name,
 			controls: [
 				select("pattern", "Pattern", AMEN_PATTERNS),
+				select("quantise", "Chop quantise", AMEN_QUANTISE),
 				select("stretch", "Stretch", AMEN_STRETCH_MODES),
 				range("volume", "Volume", 0.01),
 				range("pitch", "Pitch", 1),

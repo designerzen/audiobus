@@ -23,6 +23,7 @@ import {
 	AMEN_MACHINES,
 	AMEN_NOTE_MODES,
 	AMEN_PAULA_RATES,
+	AMEN_QUANTISE,
 	AMEN_RANGES,
 	AMEN_SCRATCHES,
 	AMEN_STRETCH_MODES,
@@ -213,10 +214,11 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	})
 	perfRow.append(hand.host)
 	toggle(perfRow, "playBreak", "Play")
+	select(perfRow, "quantise", "Chop quantise", AMEN_QUANTISE)
+	select(perfRow, "pattern", "Pattern", AMEN_PATTERNS)
 
 	// Break & Tone controls
 	const main = section("Break & Tone", "amenator-controls-grid amenator-area-controls")
-	select(main, "pattern", "Pattern", AMEN_PATTERNS)
 	select(main, "stretch", "Time stretch", AMEN_STRETCH_MODES)
 	slider(main, "volume", "Volume", 0.01)
 	slider(main, "pitch", "Pitch (semitones)", 1)
@@ -225,6 +227,10 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	slider(main, "filter", "DJ filter (LP / HP)", 0.01)
 	slider(main, "drive", "Drive", 0.01)
 	slider(main, "grain", "Stretch cycle (ms)", 1)
+	const toneDetails = make("details", "amenator-details amenator-area-tone")
+	toneDetails.append(make("summary", "", "Sound & stretch"))
+	element.insertBefore(toneDetails, main)
+	toneDetails.append(main)
 
 	// Chops
 	const chops = section("Chops", "amenator-area-chops")
@@ -279,6 +285,13 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	seqToolbar.append(toolGroup, opsGroup)
 	sequence.append(seqToolbar)
 
+	sequence.append(
+		make(
+			"p",
+			"amenator-guide",
+			"Choose a chop, then Place it on a step. Colours match the waveform and pads; ◀ reverses, × repeats, · rests."
+		)
+	)
 	const grid = make("div", "amenator-steps")
 	sequence.append(grid)
 	const stepButtons: HTMLButtonElement[] = []
@@ -407,6 +420,8 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	const hardwareBody = make("div", "device-panel amenator-details-body")
 	hardware.append(hardwareBody)
 	element.append(hardware)
+	// Keep the play surface first; sound design and setup follow it.
+	element.append(toneDetails, sampleDetails, hardware)
 	select(hardwareBody, "machine", "Machine", AMEN_MACHINES)
 	select(hardwareBody, "paulaRate", "Paula replay rate", AMEN_PAULA_RATES)
 	toggle(hardwareBody, "eightBit", "8-bit samples")
@@ -490,6 +505,13 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		// CRT dark backdrop
 		paint.fillStyle = ink
 		paint.fillRect(0, 0, waveWidth, waveHeight)
+
+		// Colour-coded regions connect the waveform to the pads and pattern.
+		for (let index = 0; index < device.sliceCount; index++) {
+			const from = position(points[index])
+			paint.fillStyle = `hsla(${(index * 47) % 360}, 75%, 55%, 0.2)`
+			paint.fillRect(from, 0, position(points[index + 1]) - from, waveHeight)
+		}
 
 		// Hovered slice tint
 		if (hovered >= 0 && hovered < device.sliceCount && hovered !== selected) {
@@ -664,6 +686,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			const slice = bank * PADS + index
 			pad.textContent = String(slice + 1)
 			pad.setAttribute("aria-label", `Chop ${slice + 1}`)
+			pad.style.setProperty("--chop-colour", `hsl(${(slice * 47) % 360} 75% 65%)`)
 			pad.setAttribute("aria-pressed", String(slice === selected))
 			pad.disabled = slice >= device.sliceCount
 		})
@@ -673,6 +696,11 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		stepButtons.forEach((cell, index) => {
 			const step = steps[index]
 			cell.textContent = stepText(step)
+			cell.style.setProperty(
+				"--chop-colour",
+				step.slice < 0 ? "transparent" : `hsl(${(step.slice * 47) % 360} 75% 65%)`
+			)
+			cell.title = `Bar ${Math.floor(index / 8) + 1}, beat ${Math.floor((index % 8) / 2) + 1}${index % 2 ? " &" : ""}: ${describeStep(step)}`
 			cell.setAttribute("aria-label", `Step ${index + 1}: ${describeStep(step)}`)
 			cell.toggleAttribute("data-playing", index === playingStep)
 			cell.toggleAttribute("data-rest", step.slice < 0)

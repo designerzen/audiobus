@@ -450,3 +450,45 @@
 		color: color-contrast(var(--amen-orange) vs var(--amen-ink), white, black to AA);
 	}
 }
+
+/* Compact performance surface */
+.amenator .amenator-perf-bar {
+	gap: 0.4rem;
+}
+.amenator .amenator-perf-bar ag-button {
+	flex: 0 1 auto;
+}
+.amenator .amenator-perf-bar ag-select {
+	flex: 1 1 10rem;
+}
+.amenator .amenator-wave {
+	block-size: clamp(7rem, 13cqi, 11rem);
+}
+.amenator .amenator-area-tone .amenator-section {
+	border: 0;
+	padding: 0 0 0.75rem;
+}
+.amenator .amenator-pads ag-button button {
+	box-shadow: inset 0 -4px var(--chop-colour, transparent);
+}
+.amenator .amenator-steps ag-button button:not([data-rest]) {
+	box-shadow: inset 0 -4px var(--chop-colour);
+}
+.amenator .amenator-steps ag-button button[data-roll]:not([data-playing]) {
+	border-style: dashed;
+}
+.amenator-guide {
+	margin: 0;
+	color: var(--ag-text-muted);
+	font-size: 0.75rem;
+	line-height: 1.35;
+}
+@container amenator (min-width: 46rem) {
+	.amenator .amenator-area-chops,
+	.amenator .amenator-area-sequence {
+		grid-column: span 6;
+	}
+	.amenator .amenator-area-tone {
+		grid-column: 1 / -1;
+	}
+}

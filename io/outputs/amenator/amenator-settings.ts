@@ -6,6 +6,12 @@ export const AMEN_STRETCH_MODES = {
 	repitch: "Repitch (Amiga)",
 	slice: "Slice (no stretch)"
 } as const
+export const AMEN_QUANTISE = {
+	off: "Off",
+	"16": "1/16 note",
+	"8": "1/8 note",
+	"4": "1/4 note"
+} as const
 export const AMEN_MACHINES = { a500: "Amiga 500", a1200: "Amiga 1200", clean: "Clean" } as const
 export const AMEN_NOTE_MODES = {
 	follow: "Add variations",
@@ -34,6 +40,7 @@ export const AMEN_BARS = [1, 2, 4, 8] as const
 
 export interface AmenatorSettings {
 	volume: number
+	quantise: keyof typeof AMEN_QUANTISE
 	pattern: AmenPattern
 	stretch: keyof typeof AMEN_STRETCH_MODES
 	/** Timestretch cycle length in milliseconds. */
@@ -81,6 +88,7 @@ export const AMEN_RANGES = {
 
 export const DEFAULT_AMENATOR_SETTINGS: Readonly<AmenatorSettings> = {
 	volume: 0.8,
+	quantise: "off",
 	pattern: "original",
 	stretch: "stretch",
 	grain: 30,
@@ -121,6 +129,7 @@ export function amenatorSettings(
 	}
 	for (const [key, choices] of [
 		["pattern", AMEN_PATTERNS],
+		["quantise", AMEN_QUANTISE],
 		["stretch", AMEN_STRETCH_MODES],
 		["machine", AMEN_MACHINES],
 		["paulaRate", AMEN_PAULA_RATES],

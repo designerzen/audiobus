@@ -72,6 +72,17 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 				Object.assign(this.sound, data.sound)
 				this.updateSoundCache()
 			} else if (data.type === "play" || data.type === "scratch") {
+				// A live chop takes precedence over the sequencer at the same boundary.
+				if (data.group === "break") {
+					const clash = (event) =>
+						event.group === "break" && Math.abs(event.at - data.at) < 0.002
+					if (!data.manual && this.events.some((event) => clash(event) && event.manual)) {
+						return
+					}
+					if (data.manual) {
+						this.events = this.events.filter((event) => !clash(event))
+					}
+				}
 				this.events.push(data)
 				this.events.sort((a, b) => a.at - b.at)
 			} else if (data.type === "drag") {
