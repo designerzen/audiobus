@@ -326,6 +326,22 @@ export class IOChainManager extends EventTarget {
 		return {
 			now: () => (this.#options.timer as Timer & { now: number }).now,
 			getBpm: () => this.#options.timer.BPM,
+			getBeat: () => {
+				const timer = this.#options.timer as Timer & {
+					totalBarsElapsed?: number
+					divisionsElapsed?: number
+					divisions?: number
+				}
+				if (
+					Number.isFinite(timer.totalBarsElapsed) &&
+					Number.isFinite(timer.divisionsElapsed) &&
+					Number.isFinite(timer.divisions) &&
+					timer.divisions! > 0
+				) {
+					return timer.totalBarsElapsed! + timer.divisionsElapsed! / timer.divisions!
+				}
+				return undefined
+			},
 			audioContext: this.audioContext,
 			mixer: this.outputMixer
 		}
@@ -341,7 +357,7 @@ export class IOChainManager extends EventTarget {
 			// not rebuild device ownership, harmony, pickers, and workspace tabs.
 			this.#configurationTimer = setTimeout(() => {
 				this.#configurationTimer = undefined
-				this.dispatchEvent(new Event(EVENT_CHAINS_UPDATED))
+				this.dispatchEvent(configurationUpdate(EVENT_CHAINS_UPDATED))
 			}, 160)
 			return
 		}
@@ -1120,7 +1136,8 @@ export class IOChainManager extends EventTarget {
 								{
 									...this.#options,
 									now: this.deviceOptions.now,
-									getBpm: this.deviceOptions.getBpm
+									getBpm: this.deviceOptions.getBpm,
+									getBeat: this.deviceOptions.getBeat
 								},
 								devices
 							)

@@ -34,6 +34,7 @@ export async function restoreDevice(
 		outputMixer: GainNode
 		now: () => number
 		getBpm?: () => number
+		getBeat?: () => number | undefined
 		externalDevices?: Record<string, object>
 	},
 	devices: Map<string, any>
@@ -44,7 +45,8 @@ export async function restoreDevice(
 		audioContext: options.audioContext,
 		mixer: options.outputMixer,
 		now: options.now,
-		getBpm: options.getBpm
+		getBpm: options.getBpm,
+		getBeat: options.getBeat
 	}
 	let device: any
 	switch (definition.factory) {

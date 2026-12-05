@@ -13,6 +13,8 @@ export default class InputComposer extends NoteInput {
 	private composer?: AudioBusComposer
 	private playing = false
 	private previous?: number
+	private previousBeat?: number
+	private startBeat?: number
 	private generation = 0
 	private destroyed = false
 	private listeners = new AbortController()
@@ -63,6 +65,11 @@ export default class InputComposer extends NoteInput {
 		return Math.round(bounded(this.options.getBpm?.(), 120, 30, 240))
 	}
 
+	private hostBeat(): number | undefined {
+		const beat = this.options.getBeat?.()
+		return typeof beat === "number" && Number.isFinite(beat) ? beat : undefined
+	}
+
 	/** Composer MIDI bytes become the same note commands every other input sends. */
 	private receive(bytes: readonly number[]): void {
 		const [status, note, velocity] = bytes
@@ -81,12 +88,29 @@ export default class InputComposer extends NoteInput {
 			return
 		}
 		this.playing = true
+		this.startBeat = this.hostBeat()
 		const generation = this.generation
+		if (this.composer) {
+			this.composer.configure({ tempo: this.hostTempo() })
+			void this.composer.start()
+			this.previousBeat = this.startBeat
+			return
+		}
 		void this.load()
 			.then((composer) => {
 				if (this.playing && generation === this.generation) {
 					composer.configure({ tempo: this.hostTempo() })
 					void composer.start()
+					const currentBeat = this.hostBeat()
+					if (currentBeat !== undefined) {
+						this.previousBeat = currentBeat
+						if (this.startBeat !== undefined) {
+							const missed = currentBeat - this.startBeat
+							if (missed > 0 && missed < 4) {
+								composer.advance(missed)
+							}
+						}
+					}
 				}
 			})
 			.catch((error) => {
@@ -102,6 +126,8 @@ export default class InputComposer extends NoteInput {
 		this.generation++
 		this.playing = false
 		this.previous = undefined
+		this.previousBeat = undefined
+		this.startBeat = undefined
 		this.composer?.stop()
 		this.allNotesOff()
 	}
@@ -110,8 +136,16 @@ export default class InputComposer extends NoteInput {
 			return
 		}
 		const bpm = this.hostTempo()
-		const beats = this.previous === undefined ? 0 : ((now - this.previous) * bpm) / 60
-		this.previous = now
+		const hostBeat = this.hostBeat()
+		let beats: number
+		if (hostBeat !== undefined) {
+			beats = this.previousBeat === undefined ? 0 : hostBeat - this.previousBeat
+			this.previousBeat = hostBeat
+			this.previous = now
+		} else {
+			beats = this.previous === undefined ? 0 : ((now - this.previous) * bpm) / 60
+			this.previous = now
+		}
 		// A seek or long clock stall releases the current phrase; restarting transport rejoins cleanly.
 		if (beats < 0 || beats > 4) {
 			this.stopClock()

@@ -425,6 +425,28 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	let waveWidth = WAVE_WIDTH
 	let waveHeight = WAVE_HEIGHT
 	let peaks: Array<[number, number]> = []
+	let waveBuffer: HTMLCanvasElement | undefined
+	let waveDirty = true
+	let lastLitVu = -1
+	let paintFrame = 0
+	let palette = {
+		blue: "#0055aa",
+		white: "#ffffff",
+		ink: "#000022",
+		orange: "#ff8800"
+	}
+	const readPalette = () => {
+		const style = getComputedStyle(canvas)
+		const colour = (name: string, fallback: string) =>
+			style.getPropertyValue(name).trim() || fallback
+		palette = {
+			blue: colour("--amen-blue", "#0055aa"),
+			white: colour("--amen-white", "#ffffff"),
+			ink: colour("--amen-ink", "#000022"),
+			orange: colour("--amen-orange", "#ff8800")
+		}
+		waveDirty = true
+	}
 	const measure = () => {
 		const { channels, rate } = device.breakAudio
 		const { start, end } = device.region
@@ -440,6 +462,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			}
 			return [low, high]
 		})
+		waveDirty = true
 	}
 	const position = (time: number) => {
 		const { start, end } = device.region
@@ -451,39 +474,23 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	}
 	const updateVu = () => {
 		const lit = Math.round(level * VU_SEGMENTS)
+		if (lit === lastLitVu) {
+			return
+		}
+		lastLitVu = lit
 		vuSegments.forEach((seg, index) => {
 			seg.toggleAttribute("data-lit", index < lit)
 		})
 	}
-	const draw = () => {
-		const paint = canvas.getContext("2d")
-		if (!paint) {
-			return
-		}
-		const style = getComputedStyle(canvas)
-		const colour = (name: string, fallback: string) =>
-			style.getPropertyValue(name).trim() || fallback
-		const blue = colour("--amen-blue", "#0055aa")
-		const white = colour("--amen-white", "#ffffff")
-		const ink = colour("--amen-ink", "#000022")
-		const orange = colour("--amen-orange", "#ff8800")
+	const renderStaticWave = (paint: CanvasRenderingContext2D) => {
+		const { blue, white, ink, orange } = palette
 		const middle = waveHeight / 2
+		const points = device.slicePoints
 
 		// CRT dark backdrop
 		paint.fillStyle = ink
 		paint.fillRect(0, 0, waveWidth, waveHeight)
 
-		const points = device.slicePoints
-		// Playing slice glow
-		if (playhead !== undefined) {
-			const playingSlice = sliceAtTime(playhead)
-			if (playingSlice >= 0 && playingSlice < device.sliceCount) {
-				const from = position(points[playingSlice])
-				const width = position(points[playingSlice + 1]) - from
-				paint.fillStyle = "rgba(255, 136, 0, 0.22)"
-				paint.fillRect(from, 0, width, waveHeight)
-			}
-		}
 		// Hovered slice tint
 		if (hovered >= 0 && hovered < device.sliceCount && hovered !== selected) {
 			const from = position(points[hovered])
@@ -525,11 +532,48 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 				paint.fillText(String(index + 1), x + 4, 14)
 			}
 		}
+	}
+	const draw = () => {
+		const paint = canvas.getContext("2d")
+		if (!paint) {
+			return
+		}
+		if (!waveBuffer) {
+			waveBuffer = document.createElement("canvas")
+		}
+		if (waveBuffer.width !== waveWidth || waveBuffer.height !== waveHeight) {
+			waveBuffer.width = waveWidth
+			waveBuffer.height = waveHeight
+			waveDirty = true
+		}
+		const bufferPaint = waveBuffer.getContext("2d")
+		if (bufferPaint) {
+			if (waveDirty) {
+				renderStaticWave(bufferPaint)
+				waveDirty = false
+			}
+			paint.drawImage(waveBuffer, 0, 0)
+		} else {
+			renderStaticWave(paint)
+			waveDirty = false
+		}
+
+		const points = device.slicePoints
+		// Playing slice glow
+		if (playhead !== undefined) {
+			const playingSlice = sliceAtTime(playhead)
+			if (playingSlice >= 0 && playingSlice < device.sliceCount) {
+				const from = position(points[playingSlice])
+				const width = position(points[playingSlice + 1]) - from
+				paint.fillStyle = "rgba(255, 136, 0, 0.22)"
+				paint.fillRect(from, 0, width, waveHeight)
+			}
+		}
 
 		// Playhead cursor with top triangle
 		if (playhead !== undefined) {
 			const px = position(playhead)
-			paint.fillStyle = orange
+			paint.fillStyle = palette.orange
 			paint.fillRect(px - 1.5, 0, 3, waveHeight)
 			paint.beginPath()
 			paint.moveTo(px - 6, 0)
@@ -538,6 +582,16 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			paint.closePath()
 			paint.fill()
 		}
+	}
+	const schedulePaint = () => {
+		if (paintFrame || document.hidden) {
+			return
+		}
+		paintFrame = requestAnimationFrame(() => {
+			paintFrame = 0
+			updateVu()
+			draw()
+		})
 	}
 
 	const timeAt = (event: PointerEvent) => {
@@ -574,6 +628,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		if (over !== hovered) {
 			hovered = over
 			hoverReadout.textContent = `Chop ${over + 1} · ${time.toFixed(2)}s`
+			waveDirty = true
 			draw()
 		}
 	})
@@ -581,6 +636,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		if (hovered !== -1) {
 			hovered = -1
 			hoverReadout.textContent = ""
+			waveDirty = true
 			draw()
 		}
 	})
@@ -624,6 +680,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			cell.toggleAttribute("data-roll", (step.roll ?? 1) > 1)
 		})
 		ledButton.setAttribute("aria-pressed", String(device.options.ledFilter))
+		waveDirty = true
 		draw()
 	}
 	const describe = () => {
@@ -642,31 +699,36 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 		for (const update of syncs) {
 			update()
 		}
+		readPalette()
 		describe()
 		refresh()
 	}
 	const loaded = () => {
+		readPalette()
 		measure()
 		buildLoopSettings()
 		describe()
 		refresh()
 	}
 	const frame = (event: Event) => {
-		const detail = (
-			event as CustomEvent<{ step?: number; position?: number; level?: number }>
-		).detail
+		const detail = (event as CustomEvent<{ step?: number; position?: number; level?: number }>)
+			.detail
 		if (detail.step !== undefined) {
 			stepButtons[playingStep]?.removeAttribute("data-playing")
 			playingStep = detail.step
 			stepButtons[playingStep]?.setAttribute("data-playing", "")
 		}
+		let needsPaint = false
 		if (detail.level !== undefined) {
 			level = detail.level
-			updateVu()
+			needsPaint = true
 		}
 		if (detail.step === undefined) {
 			playhead = detail.position
-			draw()
+			needsPaint = true
+		}
+		if (needsPaint) {
+			schedulePaint()
 		}
 	}
 	const resizeWave = () => {
@@ -678,6 +740,7 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 			waveHeight = nextHeight
 			canvas.width = waveWidth
 			canvas.height = waveHeight
+			readPalette()
 			measure()
 			draw()
 		}
@@ -692,6 +755,10 @@ export function createAmenatorGui(device: OutputAmenator): AmenatorGui {
 	return {
 		element,
 		dispose: () => {
+			if (paintFrame) {
+				cancelAnimationFrame(paintFrame)
+				paintFrame = 0
+			}
 			release()
 			waveObserver?.disconnect()
 			device.removeEventListener(EVENT_CONFIGURATION_CHANGED, sync)

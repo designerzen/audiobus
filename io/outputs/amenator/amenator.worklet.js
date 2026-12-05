@@ -39,6 +39,7 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			[0, 0],
 			[0, 0]
 		]
+		this.mix = new Float32Array(4)
 		this.sound = {
 			machine: "a500",
 			led: false,
@@ -48,6 +49,11 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			drive: 0,
 			filter: 0
 		}
+		this.filterAmount = 0
+		this.filterF = 0
+		this.driveBoost = 1
+		this.driveInvTanh = 1
+		this.updateSoundCache()
 		this.rcCoefficient = 1 - Math.exp((-2 * Math.PI * 4900) / sampleRate)
 		const omega = (2 * Math.PI * 3275) / sampleRate
 		const alpha = Math.sin(omega) / Math.SQRT2
@@ -64,6 +70,7 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 				}
 			} else if (data.type === "sound") {
 				Object.assign(this.sound, data.sound)
+				this.updateSoundCache()
 			} else if (data.type === "play" || data.type === "scratch") {
 				this.events.push(data)
 				this.events.sort((a, b) => a.at - b.at)
@@ -212,18 +219,38 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 		voice.age++
 		return true
 	}
+	updateSoundCache() {
+		const amount = this.sound.filter || 0
+		this.filterAmount = Math.abs(amount) < 0.02 ? 0 : amount
+		if (this.filterAmount !== 0) {
+			const cutoff =
+				amount < 0
+					? 180 * Math.pow(100, 1 + amount) // 180 Hz .. 18 kHz
+					: 45 * Math.pow(110, amount) // 45 Hz .. 5 kHz
+			this.filterF = Math.min(
+				0.82,
+				2 * Math.sin((Math.PI * Math.min(cutoff, sampleRate * 0.42)) / sampleRate)
+			)
+		} else {
+			this.filterF = 0
+		}
+		const drive = this.sound.drive || 0
+		if (drive > 0.01) {
+			this.driveBoost = 1 + drive * 3.5
+			this.driveInvTanh = 1 / Math.tanh(this.driveBoost)
+		} else {
+			this.driveBoost = 0
+			this.driveInvTanh = 1
+		}
+	}
 	/** Bipolar DJ state-variable filter: negative = LP, positive = HP, near zero = bypass. */
 	djFilter(channel, value) {
-		const amount = this.sound.filter || 0
-		if (Math.abs(amount) < 0.02) {
+		const amount = this.filterAmount
+		if (amount === 0) {
 			return value
 		}
 		const state = this.svf[channel]
-		const cutoff =
-			amount < 0
-				? 180 * Math.pow(100, 1 + amount) // 180 Hz .. 18 kHz
-				: 45 * Math.pow(110, amount) // 45 Hz .. 5 kHz
-		const f = Math.min(0.82, 2 * Math.sin((Math.PI * Math.min(cutoff, sampleRate * 0.42)) / sampleRate))
+		const f = this.filterF
 		const q = 0.72
 		const hp = value - state[0] - q * state[1]
 		state[1] += f * hp
@@ -232,11 +259,10 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 	}
 	/** Overdrive, sample-and-hold at the Paula rate, 8-bit steps, then the machine's output filters. */
 	paula(channel, value, latch) {
-		const { machine, led, bits, drive } = this.sound
+		const { machine, led, bits } = this.sound
 		let sample = this.djFilter(channel, value)
-		if (drive > 0.01) {
-			const boost = 1 + drive * 3.5
-			sample = Math.tanh(sample * boost) / Math.tanh(boost)
+		if (this.driveBoost > 0) {
+			sample = Math.tanh(sample * this.driveBoost) * this.driveInvTanh
 		}
 		if (machine === "clean") {
 			return sample
@@ -270,7 +296,7 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 		if (!output?.length) {
 			return true
 		}
-		const mix = [0, 0, 0, 0]
+		const mix = this.mix
 		for (let frame = 0; frame < output[0].length; frame++) {
 			const now = currentTime + frame / sampleRate
 			while (this.events.length && this.events[0].at <= now) {
@@ -294,7 +320,8 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 				const targetSpeed = Math.min(1, Math.abs((move * sampleRate) / slot.rate) * 4.5)
 				this.drag.speed += (targetSpeed - this.drag.speed) * 0.15
 				for (let channel = 0; channel < 2; channel++) {
-					mix[channel + 2] += this.read(slot, channel, this.drag.current) * this.drag.speed
+					mix[channel + 2] +=
+						this.read(slot, channel, this.drag.current) * this.drag.speed
 				}
 				this.drag.position = this.drag.current / slot.rate
 			}
