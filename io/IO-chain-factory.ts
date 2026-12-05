@@ -273,6 +273,7 @@ export class IOChainFactory {
 						OUTPUT_TYPES.TB303,
 						OUTPUT_TYPES.YOSHIMI,
 						OUTPUT_TYPES.DRUM_ACCOMPANIMENT,
+						OUTPUT_TYPES.AMENATOR,
 						OUTPUT_TYPES.DRUM_KIT,
 						OUTPUT_TYPES.SYNTH_303
 					].includes(outputId as any) ||

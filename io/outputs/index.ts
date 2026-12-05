@@ -10,6 +10,7 @@ export { default as OutputDrumKit } from "./output-drum-kit.ts"
 export type { OutputAudioEvent } from "../events/index.ts"
 
 export { default as OutputSiON } from "./output-sion.ts"
+export { default as OutputAmenator } from "./output-amenator.ts"
 export { default as ChromaticSampler } from "./output-chromatic-sampler.ts"
 export { default as OutputLoopPlayer } from "./output-loop-player.ts"
 export { default as Rompler } from "./rompler/output-rompler.ts"

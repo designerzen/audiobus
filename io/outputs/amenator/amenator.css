@@ -1,0 +1,158 @@
+/* Workbench-era colours with a chunky tracker feel */
+.device-panel.amenator {
+	--amen-blue: #0055aa;
+	--amen-white: #ffffff;
+	--amen-ink: #000022;
+	--amen-orange: #ff8800;
+	--amen-grey: #aaaaaa;
+	--ag-surface: var(--amen-ink);
+	--ag-surface-muted: var(--amen-ink);
+	--ag-text: var(--amen-white);
+	--ag-text-muted: var(--amen-white);
+	--ag-border: var(--amen-white);
+	--ag-control-border: var(--amen-white);
+	--ag-track: var(--amen-ink);
+	--ag-accent: var(--amen-orange);
+	--ag-on-accent: var(--amen-ink);
+	inline-size: min(100vw - 2rem, 26rem);
+	min-inline-size: min(100%, 24rem);
+	box-sizing: border-box;
+	padding: 0.5rem;
+	background: var(--amen-blue);
+	color: var(--amen-white);
+	font-family: "Topaz", ui-monospace, "Cascadia Mono", monospace;
+	border: 2px solid var(--amen-white);
+}
+.amenator .device-panel {
+	grid-column: 1 / -1;
+}
+.amenator .device-panel[hidden] {
+	display: none;
+}
+.amenator-title {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.35rem 0.5rem;
+	background: var(--amen-white);
+	color: var(--amen-blue);
+}
+.amenator-title h3 {
+	margin: 0;
+	font-size: 1rem;
+	letter-spacing: 0.15em;
+}
+.amenator-wave {
+	display: block;
+	inline-size: 100%;
+	block-size: 10rem;
+	border: 2px solid var(--amen-ink);
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.amenator-wave.amenator-hand {
+	cursor: grab;
+	touch-action: none;
+}
+.amenator-status {
+	margin: 0;
+	font-size: 0.75rem;
+	overflow-wrap: anywhere;
+}
+.amenator-section {
+	display: grid;
+	gap: 0.5rem;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0.5rem;
+	border: 2px solid var(--amen-white);
+}
+.amenator-section legend {
+	padding-inline: 0.35rem;
+	background: var(--amen-orange);
+	color: var(--amen-ink);
+}
+.amenator-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+.amenator-pads {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(var(--control-height, 44px), 1fr));
+	gap: 0.25rem;
+}
+.amenator-scratches {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.amenator-steps {
+	display: grid;
+	grid-template-columns: repeat(8, minmax(var(--control-height, 44px), 1fr));
+	gap: 2px;
+	overflow-x: auto;
+}
+.amenator ag-button button,
+.amenator summary {
+	min-inline-size: var(--control-height, 44px);
+	min-block-size: var(--control-height, 44px);
+}
+.amenator ag-button button {
+	inline-size: 100%;
+	padding: 0.25rem;
+	font: inherit;
+	font-size: 0.75rem;
+	background: var(--amen-grey);
+	color: var(--amen-ink);
+	border: 2px solid;
+	border-color: var(--amen-white) var(--amen-ink) var(--amen-ink) var(--amen-white);
+	border-radius: 0;
+	cursor: pointer;
+}
+.amenator ag-button button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.amenator ag-button button[aria-pressed="true"],
+.amenator ag-button button[data-playing] {
+	background: var(--amen-orange);
+	color: var(--amen-ink);
+}
+.amenator ag-button button:active {
+	border-color: var(--amen-ink) var(--amen-white) var(--amen-white) var(--amen-ink);
+}
+.amenator ag-button button:focus-visible,
+.amenator summary:focus-visible {
+	outline: 3px solid var(--amen-orange);
+	outline-offset: 1px;
+}
+.amenator .choice-label {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+	min-block-size: var(--control-height, 44px);
+	cursor: pointer;
+}
+.amenator summary {
+	display: flex;
+	align-items: center;
+	cursor: pointer;
+}
+
+@supports (color: color-contrast(white vs black, white)) {
+	.device-panel.amenator {
+		color: color-contrast(var(--amen-blue) vs var(--amen-white), white, black to AA);
+	}
+	.amenator-title {
+		color: color-contrast(var(--amen-white) vs var(--amen-blue), white, black to AA);
+	}
+	.amenator-section legend,
+	.amenator ag-button button[aria-pressed="true"],
+	.amenator ag-button button[data-playing] {
+		color: color-contrast(var(--amen-orange) vs var(--amen-ink), white, black to AA);
+	}
+	.amenator ag-button button {
+		color: color-contrast(var(--amen-grey) vs var(--amen-ink), white, black to AA);
+	}
+}

@@ -226,6 +226,16 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		icon: "/icons/device-drums.svg",
 		category: "Synthesis"
 	},
+	[OUTPUT_TYPES.AMENATOR]: {
+		id: OUTPUT_TYPES.AMENATOR,
+		type: "engine",
+		subtype: "instrument",
+		name: "Amenator",
+		description:
+			"Adds the Amen break in time with your track, with Amiga-style chops, timestretch, stabs and scratches",
+		icon: "/icons/device-drums.svg",
+		category: "Synthesis"
+	},
 	[OUTPUT_TYPES.MOOG]: {
 		id: OUTPUT_TYPES.MOOG,
 		type: "engine",

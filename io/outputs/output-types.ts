@@ -47,6 +47,7 @@ export const SUPERSONIC = "supersonic" as const
 export const METRONOME = "metronome" as const
 export const AUDIO_CLICK = "audio-click" as const
 export const DRUM_ACCOMPANIMENT = "drum-accompaniment" as const
+export const AMENATOR = "amenator" as const
 export const DRUM_KIT = "drum-kit" as const
 export const BUTTERCHURN = "butterchurn" as const
 export const WEBCLAP_PREFIX = "webclap:" as const
@@ -104,5 +105,6 @@ export type OutputId =
 	| typeof METRONOME
 	| typeof AUDIO_CLICK
 	| typeof DRUM_ACCOMPANIMENT
+	| typeof AMENATOR
 	| typeof DRUM_KIT
 	| typeof BUTTERCHURN

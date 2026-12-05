@@ -69,6 +69,8 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./outputs/output-recorder.ts")
 		case OUTPUT_TYPES.DRUM_ACCOMPANIMENT:
 			return await import("./outputs/output-drum-accompaniment.ts")
+		case OUTPUT_TYPES.AMENATOR:
+			return await import("./outputs/output-amenator.ts")
 		case OUTPUT_TYPES.CONSOLE:
 			return await import("./outputs/output-console.ts")
 		case OUTPUT_TYPES.DESCRIBE:
@@ -326,6 +328,11 @@ export const OUTPUT_FACTORIES: OutputFactory[] = [
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.DRUM_ACCOMPANIMENT],
 		...requiring("webAudio"),
 		create: (options) => createOutput(OUTPUT_TYPES.DRUM_ACCOMPANIMENT, options)
+	},
+	{
+		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.AMENATOR],
+		...requiring("audioWorklet"),
+		create: (options) => createOutput(OUTPUT_TYPES.AMENATOR, options)
 	},
 	{
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.MOOG],
