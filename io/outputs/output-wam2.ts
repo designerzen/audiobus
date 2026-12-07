@@ -352,6 +352,10 @@ export default class OutputWAM2 extends EventTarget implements IAudioOutput {
 		if (this.#guiHost && this.#plugin?.createGui) {
 			this.#pluginGui = await this.#plugin.createGui()
 			if (this.#pluginGui) {
+				this.#guiHost.toggleAttribute(
+					"data-fixed-size",
+					!this.#pluginGui.hasAttribute("data-dynamic-gui")
+				)
 				this.#guiHost.append(this.#pluginGui)
 			}
 		}

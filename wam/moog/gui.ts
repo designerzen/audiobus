@@ -9,6 +9,7 @@ export function destroyMoogGui(gui: HTMLElement) {
 }
 export async function createMoogGui(node: any): Promise<HTMLElement> {
 	const host = document.createElement("div")
+	host.dataset.dynamicGui = ""
 	const root = host.attachShadow({ mode: "open" })
 	const style = document.createElement("style")
 	style.textContent = `

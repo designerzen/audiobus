@@ -18,6 +18,7 @@ export function destroyTB303Gui(gui: HTMLElement) {
 }
 export async function createTB303Gui(node: any): Promise<HTMLElement> {
 	const host = document.createElement("div")
+	host.dataset.dynamicGui = ""
 	const root = host.attachShadow({ mode: "open" })
 	const style = document.createElement("style")
 	style.textContent = `
