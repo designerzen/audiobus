@@ -16,8 +16,8 @@ import {
 } from "./loop-alignment"
 import { LOOP_PLAYER_PROCESSOR, LOOP_PLAYER_WORKLET_CODE } from "./loop-player-worklet"
 import { AUDIO_MEDIA_ACCEPT, decodeAudioMedia } from "../media/audio-media"
+import { MAX_AUDIO_LOOP_BYTES } from "../media/audio-limits"
 
-const MAX_SAMPLE_BYTES = 4 * 1024 * 1024
 const FADE_SECONDS = 0.005
 
 interface LoopVoice {
@@ -66,9 +66,9 @@ export default class OutputLoopPlayer extends EventTarget implements IAudioOutpu
 		if (
 			options.sample !== undefined &&
 			(typeof options.sample !== "string" ||
-				options.sample.length > Math.ceil(MAX_SAMPLE_BYTES / 3) * 4)
+				options.sample.length > Math.ceil(MAX_AUDIO_LOOP_BYTES / 3) * 4)
 		) {
-			throw new Error("Saved sample exceeds 4 MB")
+			throw new Error("Saved sample exceeds 64 MB")
 		}
 		this.context = options.audioContext
 		this.destination = options.mixer ?? getAudioDestination(this.context)
@@ -168,7 +168,7 @@ export default class OutputLoopPlayer extends EventTarget implements IAudioOutpu
 		if (this.status) {
 			this.status.textContent =
 				this.options.fileName ??
-				"Load an audio file up to 4 MB. Audio is saved with your workspace."
+				"Load an audio file up to 64 MB. Audio is saved with your workspace."
 		}
 		if (this.bpmLabel) {
 			this.bpmLabel.textContent =
@@ -208,8 +208,8 @@ export default class OutputLoopPlayer extends EventTarget implements IAudioOutpu
 					const bytes = Uint8Array.from(atob(this.options.sample), (character) =>
 						character.charCodeAt(0)
 					)
-					if (bytes.byteLength > MAX_SAMPLE_BYTES) {
-						throw new Error("Saved sample exceeds 4 MB")
+					if (bytes.byteLength > MAX_AUDIO_LOOP_BYTES) {
+						throw new Error("Saved sample exceeds 64 MB")
 					}
 					const buffer = await decodeAudioMedia(this.context, bytes.buffer)
 					if (generation === this.generation && !this.destroyed) {
@@ -224,8 +224,8 @@ export default class OutputLoopPlayer extends EventTarget implements IAudioOutpu
 		return this.loading
 	}
 	async loadSample(bytes: ArrayBuffer, fileName: string): Promise<void> {
-		if (bytes.byteLength > MAX_SAMPLE_BYTES) {
-			throw new Error("Sample exceeds 4 MB")
+		if (bytes.byteLength > MAX_AUDIO_LOOP_BYTES) {
+			throw new Error("Sample exceeds 64 MB")
 		}
 		const generation = ++this.generation
 		const buffer = await decodeAudioMedia(this.context, bytes)
@@ -467,8 +467,8 @@ export default class OutputLoopPlayer extends EventTarget implements IAudioOutpu
 			}
 			const request = ++this.fileRequest
 			try {
-				if (selected.size > MAX_SAMPLE_BYTES) {
-					throw new Error("Sample exceeds 4 MB")
+				if (selected.size > MAX_AUDIO_LOOP_BYTES) {
+					throw new Error("Sample exceeds 64 MB")
 				}
 				await this.context.resume()
 				const bytes = await selected.arrayBuffer()

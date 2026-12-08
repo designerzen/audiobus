@@ -180,6 +180,13 @@ export function gadgetChoice(tag: "switch" | "checkbox", text: string, checked: 
 	return { host, control: control as HTMLElement & { checked: boolean } }
 }
 
+/** An accessible-gadgets checkbox with its labelled control. */
+export function gadgetCheckbox(text: string, checked: boolean) {
+	if (typeof HTMLElement.prototype.attachInternals === "function") {
+		void import("accessible-gadgets/src/components/checkbox")
+	}
+	return gadgetChoice("checkbox", text, checked)
+}
 /** An accessible-gadgets switch that reports each change of its checked state. */
 export function gadgetSwitch(text: string, checked: boolean, change: (checked: boolean) => void) {
 	// The gadgets need form-associated custom elements; without them the markup stays plain.
