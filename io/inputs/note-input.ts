@@ -4,6 +4,7 @@ import { NOTE_OFF, NOTE_ON } from "../../commands/commands"
 
 /** Live controllers own their note releases, including cancellation and disconnect. */
 export default abstract class NoteInput extends AbstractInput {
+	readonly requiresConnectionControl: boolean = false
 	private held = new Map<string, { number: number; channel: number; count: number }>()
 	private releases = new Set<ReturnType<typeof setTimeout>>()
 
