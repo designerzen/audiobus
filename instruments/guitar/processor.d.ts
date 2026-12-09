@@ -1,0 +1,1 @@
+export default function registerGuitarProcessor(config: { name: string }): void

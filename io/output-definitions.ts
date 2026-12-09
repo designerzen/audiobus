@@ -264,6 +264,16 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},
+	[OUTPUT_TYPES.GUITAR]: {
+		id: OUTPUT_TYPES.GUITAR,
+		type: "engine",
+		subtype: "instrument",
+		name: "Guitar",
+		description:
+			"Physically modelled acoustic, classical, 12-string and electric guitars with strumming",
+		icon: "/icons/device-instrument.svg",
+		category: "Synthesis"
+	},
 	[OUTPUT_TYPES.MONOTRON]: {
 		id: OUTPUT_TYPES.MONOTRON,
 		type: "engine",
