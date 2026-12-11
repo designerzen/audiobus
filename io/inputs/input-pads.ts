@@ -1,8 +1,14 @@
 import NoteInput from "./note-input"
-import { bounded, changed, devicePanel, numberControl } from "../device-controls"
+import {
+	bounded,
+	changed,
+	devicePanel,
+	numberControl,
+	gadgetSelect,
+	gadgetSwitch
+} from "../device-controls"
 import {
 	EVENT_BLUR,
-	EVENT_CHANGE,
 	EVENT_FOCUS_OUT,
 	EVENT_KEY_DOWN,
 	EVENT_KEY_UP,
@@ -13,35 +19,126 @@ import {
 	EVENT_VISIBILITY_CHANGE
 } from "../../events/event-constants"
 
-const DRUMS = [36, 38, 42, 46, 41, 45, 49, 51]
-const CHORDS = [
-	[0, 4, 7],
-	[2, 5, 9],
-	[4, 7, 11],
-	[5, 9, 12],
-	[7, 11, 14],
-	[9, 12, 16],
-	[11, 14, 17],
-	[12, 16, 19]
-]
+import {
+	PAD_MODES,
+	padNotes,
+	padTriggerIndex,
+	resolvePadBinding,
+	type PadBinding
+} from "../pad-bindings"
+import { createPadEditor } from "../pad-editor"
 
 export default class InputPads extends NoteInput {
 	private gui?: HTMLElement
 	private events?: AbortController
+	private keys = new AbortController()
+	private editor = createPadEditor()
+	private editing = false
+	private buttons: HTMLButtonElement[] = []
+	private activePads = new Map<string, number>()
+	private pending = new Map<string, ReturnType<typeof setTimeout>>()
 	private presses = new Map<string, number[]>()
 	get name() {
-		return "Chord / Drum Pads"
+		return "Note / Chord / Sample Pads"
 	}
 	get description() {
-		return "Eight touch and keyboard pads for chords or drums"
+		return "Eight configurable numbered pads for notes, chords, drums or samples"
 	}
 	constructor(options: Record<string, any> = {}) {
 		super(options)
-		this.options.mode = options.mode === "drums" ? "drums" : "chords"
+		this.options.mode = PAD_MODES.includes(options.mode) ? options.mode : "chords"
+		this.options.banks =
+			options.banks && typeof options.banks === "object" ? structuredClone(options.banks) : {}
 		this.options.root = Math.round(bounded(options.root, 60, 0, 108))
 		this.options.velocity = Math.round(bounded(options.velocity, 100, 1, 127))
 		this.options.channel = Math.round(bounded(options.channel, 1, 1, 16))
 		this.setAsConnected()
+		const { signal } = this.keys
+		window.addEventListener(
+			EVENT_KEY_DOWN,
+			(event) => {
+				if (!this.isConnected) {
+					return
+				}
+				const index = padTriggerIndex(event, this.bindings)
+				if (index < 0) {
+					return
+				}
+				event.preventDefault()
+				if (event.repeat || this.editing) {
+					return
+				}
+				const id = `number:${event.code || event.key}`
+				if (this.pending.has(id)) {
+					this.release(id)
+				}
+				this.press(id, index)
+			},
+			{ signal, capture: true }
+		)
+		window.addEventListener(
+			EVENT_KEY_UP,
+			(event) => {
+				const id = `number:${event.code || event.key}`
+				if (this.presses.has(id) && !this.pending.has(id)) {
+					this.pending.set(
+						id,
+						setTimeout(() => this.release(id), 120)
+					)
+				}
+			},
+			{ signal, capture: true }
+		)
+		window.addEventListener(EVENT_BLUR, () => this.allNotesOff(), { signal })
+	}
+
+	private get bindings() {
+		return Array.from({ length: 8 }, (_, index) =>
+			resolvePadBinding(
+				this.options.banks[this.options.mode]?.[index],
+				index,
+				padNotes(this.options.mode, index, this.options.root)
+			)
+		)
+	}
+
+	setPad(index: number, value: PadBinding): void {
+		if (!Number.isInteger(index) || index < 0 || index >= 8) {
+			return
+		}
+		const binding = resolvePadBinding(value, index, this.bindings[index].notes)
+		if (
+			binding.trigger &&
+			this.bindings.some((other, i) => i !== index && other.trigger === binding.trigger)
+		) {
+			throw new Error("That number key already belongs to another pad.")
+		}
+		this.allNotesOff()
+		const bank = [...(this.options.banks[this.options.mode] ?? [])]
+		bank[index] = binding
+		this.options.banks = { ...this.options.banks, [this.options.mode]: bank }
+		changed(this)
+		this.refresh()
+	}
+
+	private refresh(): void {
+		const bindings = this.bindings
+		this.buttons.forEach((button, index) => {
+			const binding = bindings[index]
+			button.textContent = `${binding.label || `Pad ${index + 1}`}${binding.trigger ? ` · ${binding.trigger}` : ""}`
+			button.setAttribute(
+				"aria-label",
+				`${binding.label || `Pad ${index + 1}`}${binding.trigger ? `, key ${binding.trigger}` : ""}`
+			)
+			if (binding.trigger) {
+				button.setAttribute("aria-keyshortcuts", binding.trigger)
+			} else {
+				button.removeAttribute("aria-keyshortcuts")
+			}
+			const active = [...this.activePads.values()].includes(index)
+			button.style.background = active ? "#d5e8ff" : "#243450"
+			button.style.color = active ? "#101b30" : "#ffffff"
+		})
 	}
 	press(id: string, index: number, pressure = 0): void {
 		if (
@@ -53,63 +150,86 @@ export default class InputPads extends NoteInput {
 		) {
 			return
 		}
-		const notes =
-			this.options.mode === "drums"
-				? [DRUMS[index]]
-				: CHORDS[index].map((n) => n + this.options.root)
+		if (this.editing) {
+			this.allNotesOff()
+			this.editor.open(
+				index,
+				this.bindings[index],
+				this.bindings.filter((_, i) => i !== index).map((binding) => binding.trigger),
+				(binding) => this.setPad(index, binding)
+			)
+			return
+		}
+		const notes = this.bindings[index].notes
 		this.presses.set(id, notes)
+		this.activePads.set(id, index)
+		this.refresh()
 		const velocity =
 			pressure > 0
 				? Math.max(1, Math.round(Math.min(1, pressure) * 127))
 				: this.options.velocity
 		for (const note of notes) {
-			this.noteOn(note, velocity, this.options.channel)
+			this.noteOn(note, velocity, this.options.mode === "samples" ? 2 : this.options.channel)
 		}
 	}
 	release(id: string): void {
+		clearTimeout(this.pending.get(id))
+		this.pending.delete(id)
 		const notes = this.presses.get(id)
 		if (!notes) {
 			return
 		}
 		this.presses.delete(id)
+		this.activePads.delete(id)
+		this.refresh()
 		for (const note of notes) {
-			this.noteOff(note, this.options.channel)
+			this.noteOff(note, this.options.mode === "samples" ? 2 : this.options.channel)
 		}
 	}
 	allNotesOff(): void {
 		super.allNotesOff()
 		this.presses.clear()
+		this.activePads.clear()
+		for (const timer of this.pending.values()) {
+			clearTimeout(timer)
+		}
+		this.pending.clear()
+		this.refresh()
 	}
 	async createGui(): Promise<HTMLElement> {
 		if (this.gui) {
 			return this.gui
 		}
-		const panel = devicePanel(),
-			mode = document.createElement("select"),
-			label = document.createElement("label")
+		const panel = devicePanel()
+		panel.dataset.keyboardNotes = ""
 		this.events = new AbortController()
 		const { signal } = this.events
-		for (const value of ["chords", "drums"]) {
-			const option = document.createElement("option")
-			option.value = value
-			option.textContent = value
-			mode.append(option)
-		}
-		mode.value = this.options.mode
-		mode.addEventListener(
-			EVENT_CHANGE,
-			() => {
+		const mode = gadgetSelect(
+			"Pad mode",
+			PAD_MODES.map((value) => ({ name: value[0].toUpperCase() + value.slice(1), value })),
+			this.options.mode,
+			(value) => {
+				if (!PAD_MODES.includes(value as any)) {
+					return
+				}
 				this.allNotesOff()
-				this.options.mode = mode.value
+				this.options.mode = value
 				changed(this)
-			},
-			{ signal }
+				this.refresh()
+			}
 		)
-		label.append("Pad mode ", mode)
-		panel.append(label)
+		const edit = gadgetSwitch("Edit pads", false, (checked) => {
+			this.allNotesOff()
+			this.editing = checked
+			if (!checked) {
+				this.editor.close()
+			}
+		})
+		panel.append(mode.host, edit.host)
 		numberControl(panel, "Root note", this.options.root, 0, 108, (value) => {
 			this.allNotesOff()
 			this.options.root = value
+			this.refresh()
 			changed(this)
 		})
 		numberControl(panel, "Velocity", this.options.velocity, 1, 127, (value) => {
@@ -126,8 +246,11 @@ export default class InputPads extends NoteInput {
 		for (let i = 0; i < 8; i++) {
 			const button = document.createElement("button")
 			button.type = "button"
+			button.dataset.pad = String(i)
 			button.textContent = `Pad ${i + 1}`
-			button.style.cssText = "min-height:64px;touch-action:none"
+			button.style.cssText =
+				"min-height:64px;aspect-ratio:1;border-radius:50%;touch-action:none;border:2px solid #a6b3c5"
+			this.buttons.push(button)
 			button.addEventListener(
 				EVENT_POINTER_DOWN,
 				(event) => {
@@ -187,15 +310,20 @@ export default class InputPads extends NoteInput {
 			{ signal }
 		)
 		panel.append(grid)
+		this.refresh()
 		return (this.gui = panel)
 	}
 	async destroyGui(): Promise<void> {
+		this.editor.close()
+		this.editing = false
+		this.buttons = []
 		this.allNotesOff()
 		this.events?.abort()
 		this.gui?.remove()
 		this.gui = undefined
 	}
 	destroy(): void {
+		this.keys.abort()
 		void this.destroyGui()
 		super.destroy()
 	}

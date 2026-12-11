@@ -11,6 +11,7 @@ export const MIDI_FILE = "midi-file" as const
 export const STEP_SEQUENCER = "step-sequencer" as const
 export const PADS = "pads" as const
 export const COSMO_DOTS = "cosmo-dots" as const
+export const STREAM_DECK = "stream-deck" as const
 export const MICROPHONE_TRIGGER = "microphone-trigger" as const
 export const CAMERA_GESTURES = "camera-gestures" as const
 export const EVENT_LOOP = "event-loop" as const
@@ -56,6 +57,7 @@ export type InputId =
 	| typeof STEP_SEQUENCER
 	| typeof PADS
 	| typeof COSMO_DOTS
+	| typeof STREAM_DECK
 	| typeof MICROPHONE_TRIGGER
 	| typeof CAMERA_GESTURES
 	| typeof EVENT_LOOP

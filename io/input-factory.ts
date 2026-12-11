@@ -63,6 +63,8 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./inputs/input-pads")
 		case INPUT_TYPES.COSMO_DOTS:
 			return await import("./inputs/input-cosmo-dots")
+		case INPUT_TYPES.STREAM_DECK:
+			return await import("./inputs/input-stream-deck")
 		case INPUT_TYPES.MICROPHONE_TRIGGER:
 			return await import("./inputs/input-microphone-trigger")
 		case INPUT_TYPES.CAMERA_GESTURES:
@@ -189,6 +191,11 @@ export const INPUT_FACTORIES: InputFactory[] = [
 		...requiring(),
 		create: (options?: Record<string, any>) => createInput(id, options)
 	})),
+	{
+		...INPUT_DEFINITIONS[INPUT_TYPES.STREAM_DECK],
+		...requiring(),
+		create: (options?: Record<string, any>) => createInput(INPUT_TYPES.STREAM_DECK, options)
+	},
 	{
 		...INPUT_DEFINITIONS[INPUT_TYPES.COMPOSER],
 		...requiring("page", "webComponents"),

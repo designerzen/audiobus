@@ -126,12 +126,22 @@ export const INPUT_DEFINITIONS: Record<string, InputDefinition> = {
 	},
 	[INPUT_TYPES.PADS]: {
 		id: INPUT_TYPES.PADS,
-		name: "Chord / Drum Pads",
-		description: "Eight accessible touch and keyboard pads for chords or drums",
+		name: "Note / Chord / Sample Pads",
+		description: "Eight configurable numbered pads for notes, chords, drums and samples",
 		type: "controller",
 		subtype: "pads",
 		category: "UI",
 		icon: "/icons/device-drums.svg"
+	},
+	[INPUT_TYPES.STREAM_DECK]: {
+		id: INPUT_TYPES.STREAM_DECK,
+		name: "Stream Deck",
+		description:
+			"Play numbered note, chord and sample pads, drums and notes from Stream Deck, mirrored on screen",
+		type: "controller",
+		subtype: "pads",
+		category: "Device",
+		icon: "/icons/input-stream-deck.svg"
 	},
 	[INPUT_TYPES.MICROPHONE_TRIGGER]: {
 		id: INPUT_TYPES.MICROPHONE_TRIGGER,
