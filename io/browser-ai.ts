@@ -8,6 +8,12 @@ export interface BrowserAISession {
 	destroy(): void
 }
 
+/** Instructions and worked examples the model reads before the request itself. */
+export interface BrowserAIMessage {
+	role: "system" | "user" | "assistant"
+	content: string
+}
+
 interface BrowserAI {
 	availability(options: object): Promise<string>
 	create(options: object): Promise<BrowserAISession>
@@ -27,7 +33,8 @@ export async function promptBrowserAI(
 	prompt: string,
 	schema: object,
 	signal: AbortSignal,
-	status: (message: string) => void = () => {}
+	status: (message: string) => void = () => {},
+	initialPrompts: BrowserAIMessage[] = []
 ): Promise<unknown> {
 	signal.throwIfAborted()
 	const api = browserAI()
@@ -44,6 +51,7 @@ export async function promptBrowserAI(
 	status(availability === "available" ? "Preparing browser AI…" : "Downloading browser AI model…")
 	const session = await api.create({
 		...SESSION_OPTIONS,
+		...(initialPrompts.length ? { initialPrompts } : {}),
 		signal,
 		monitor: (monitor: EventTarget) =>
 			monitor.addEventListener(BROWSER_AI_DOWNLOAD_PROGRESS, (event: Event) => {
