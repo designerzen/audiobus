@@ -16,6 +16,7 @@ import type { Transformer } from "./transformers/abstract-transformer"
  * into the outputManager
  */
 import { compressToBase64, decompressFromBase64 } from "lz-string"
+import AudioCommandQueue from "./audio-command-queue"
 
 import InputManager, { EVENT_INPUTS_UPDATED } from "./input-manager"
 import OutputManager, { EVENT_OUTPUTS_UPDATED } from "./output-manager"
@@ -89,7 +90,7 @@ export default class IOChain extends EventTarget {
 
 	#timer: Timer
 
-	#audioCommandQueue: IAudioCommand[] = []
+	#audioCommandQueue = new AudioCommandQueue()
 	#transformerManager: TransformerManagerWorker
 	#inputManager: InputManager
 	#outputManager: OutputManager
@@ -182,7 +183,7 @@ export default class IOChain extends EventTarget {
 
 	private silence(): void {
 		this.clearNoteCommands()
-		this.#audioCommandQueue = []
+		this.#audioCommandQueue.clear()
 		this.#pausedQueue = 0
 	}
 
@@ -455,7 +456,7 @@ export default class IOChain extends EventTarget {
 		if (this.#destroyed || !this.isActive) {
 			return
 		}
-		this.#audioCommandQueue.push(...commands)
+		this.#audioCommandQueue.addAll(commands)
 		this.recordQueueDepth()
 	}
 
@@ -471,9 +472,7 @@ export default class IOChain extends EventTarget {
 			(transformer) => transformer.stop?.(this.timer.now) ?? []
 		)
 		this.#transformerManager.reset()
-		this.#audioCommandQueue = this.#audioCommandQueue.filter(
-			(cmd) => cmd.type !== NOTE_ON && cmd.type !== NOTE_OFF
-		)
+		this.#audioCommandQueue.removeNotes()
 		this.outputManager.allNotesOff()
 		// OutputManager owns the actual transformed pitches; generators own pedal/bend state.
 		this.triggerCleanupCommands(cleanup)
@@ -486,48 +485,9 @@ export default class IOChain extends EventTarget {
 		}
 	}
 
-	/**
-	 * Process the queue.
-	 * Actions every single Command with a startAt set in the past
-	 * and returns the commands in order of creation that are in the
-	 * future or not yet set to trigger
-	 * @param queue
-	 */
+	/** Drain due commands chronologically, preserving arrival order at equal times. */
 	executeQueueAndClearComplete(now: number): IAudioCommand[] {
-		const queue: IAudioCommand[] = this.#audioCommandQueue
-
-		if (!queue || queue.length === 0) {
-			return []
-		}
-
-		// only trigger commands started in the past
-		// queue = queue.filter(audioCommand => audioCommand.startAt <= now)
-		const activeCommands: IAudioCommand[] = []
-		const remainingCommands: IAudioCommand[] = []
-
-		// act on all data in the buffer...
-		const quantity = queue.length
-		for (let i = 0; i < quantity; i++) {
-			const audioCommand: IAudioCommand = queue[i]
-			// Scan the entire queue: future notes must never hide a due note-off.
-			const shouldTrigger = audioCommand.startAt <= now
-			if (shouldTrigger) {
-				activeCommands.push(audioCommand)
-				// Transformations already applied at input time, just execute
-				// const events = convertAudioCommandsToAudioEvents([audioCommand])
-				// recorder.addEvents(events)
-				// const triggers = triggerAudioCommandsOnDevice(events)
-				// console.info("AudioCommand triggered in time domain", {audioCommand, triggers, timer} )
-			} else {
-				// ignore this command as it is not yet ready
-				remainingCommands.push(audioCommand)
-			}
-		}
-
-		// update remaining queue
-		this.#audioCommandQueue = remainingCommands
-
-		return activeCommands.sort((a, b) => a.startAt - b.startAt)
+		return this.#audioCommandQueue.drain(now)
 	}
 
 	/**
@@ -738,7 +698,7 @@ export default class IOChain extends EventTarget {
 				isRunning: this.#timer.isRunning,
 				position: this.#timer.divisionsElapsed
 			},
-			audioCommandQueue: this.#audioCommandQueue
+			audioCommandQueue: this.#audioCommandQueue.toArray()
 		}
 
 		const json = JSON.stringify(data)
@@ -790,7 +750,8 @@ export default class IOChain extends EventTarget {
 			}
 
 			// Restore audio command queue
-			this.#audioCommandQueue = data.audioCommandQueue || []
+			this.#audioCommandQueue.clear()
+			this.#audioCommandQueue.addAll(data.audioCommandQueue || [])
 		} catch (error) {
 			console.error("Failed to import IOChain state:", error)
 			throw new Error(
@@ -928,7 +889,7 @@ export default class IOChain extends EventTarget {
 		this.clearNoteCommands()
 		this.#destroyed = true
 		this.#generation++
-		this.#audioCommandQueue = []
+		this.#audioCommandQueue.clear()
 		this.#abortController.abort()
 		this.#inputManager.destroy()
 		this.#outputManager.destroy()
