@@ -1,3 +1,5 @@
+import { ID_TIMING_HUMANISER } from "../transformer-types"
+export { ID_TIMING_HUMANISER } from "../transformer-types"
 /**
  * Adds a bit of off grid wobble to your timinig
  */
@@ -7,8 +9,6 @@ import type { ITransformer } from "./interface-transformer.ts"
 import { Transformer } from "./abstract-transformer.ts"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
-
-export const ID_TIMING_HUMANISER = "TimingHumaniser"
 
 export class TransformerTimingHumaniser extends Transformer<{}> implements ITransformer {
 	type = ID_TIMING_HUMANISER

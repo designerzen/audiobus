@@ -1,3 +1,5 @@
+import { ID_PROBABILITY_GATE } from "../transformer-types"
+export { ID_PROBABILITY_GATE } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -5,7 +7,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 
-export const ID_PROBABILITY_GATE = "Probability-Gate"
 export class TransformerProbabilityGate extends PerformanceTransformer {
 	type = ID_PROBABILITY_GATE
 	category = "Variation"

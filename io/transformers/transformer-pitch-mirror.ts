@@ -1,3 +1,5 @@
+import { ID_PITCH_MIRROR } from "../transformer-types"
+export { ID_PITCH_MIRROR } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -5,7 +7,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 
-export const ID_PITCH_MIRROR = "Pitch-Mirror"
 export class TransformerPitchMirror extends PerformanceTransformer {
 	type = ID_PITCH_MIRROR
 	category = "Pitch"

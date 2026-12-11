@@ -1,3 +1,5 @@
+import { ID_EUCLIDEAN_GATE } from "../transformer-types"
+export { ID_EUCLIDEAN_GATE } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -6,7 +8,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 
-export const ID_EUCLIDEAN_GATE = "Euclidean-Gate"
 export function euclideanStep(step: number, steps: number, pulses: number, rotation = 0) {
 	const index = (((step - rotation) % steps) + steps) % steps
 	return (index * pulses) % steps < pulses

@@ -1,3 +1,5 @@
+import { ID_LATCH } from "../transformer-types"
+export { ID_LATCH } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	routeKey,
@@ -6,7 +8,6 @@ import {
 } from "./performance-transformer.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 
-export const ID_LATCH = "Latch"
 export class TransformerLatch extends PerformanceTransformer {
 	type = ID_LATCH
 	category = "Duration"

@@ -373,7 +373,7 @@ export default class IOChain extends EventTarget {
 				phase,
 				events,
 				durationMs: performance.now() - started,
-				queueDepth: this.#audioCommandQueue.length
+				queueDepth: this.#audioCommandQueue.length + this.#outputManager.pendingCount
 			}
 			for (const output of monitors) {
 				if (
@@ -430,7 +430,7 @@ export default class IOChain extends EventTarget {
 					phase: "queue",
 					durationMs: 0,
 					events: 0,
-					queueDepth: this.#audioCommandQueue.length
+					queueDepth: this.#audioCommandQueue.length + this.#outputManager.pendingCount
 				})
 			}
 		}

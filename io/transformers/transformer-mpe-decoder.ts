@@ -1,3 +1,5 @@
+import { ID_MPE_DECODER } from "../transformer-types"
+export { ID_MPE_DECODER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	copyCommand,
@@ -27,7 +29,6 @@ import {
 	type MpeZone
 } from "../../midi/mpe.ts"
 
-export const ID_MPE_DECODER = "MPE-Decoder"
 const RPN_CONTROLLERS = [6, 38, 100, 101]
 
 interface ChannelState {

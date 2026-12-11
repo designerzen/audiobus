@@ -4,6 +4,10 @@ import type { IAudioCommand } from "../commands/audio-command-interface.ts"
 import {
 	OPFS_MESSAGE_TYPE_INIT,
 	OPFS_MESSAGE_TYPE_APPEND,
+	OPFS_MESSAGE_TYPE_APPEND_BATCH,
+	OPFS_MESSAGE_TYPE_FLUSH,
+	OPFS_MESSAGE_TYPE_METADATA,
+	OPFS_MESSAGE_TYPE_SAVE_METADATA,
 	OPFS_MESSAGE_TYPE_READ,
 	OPFS_MESSAGE_TYPE_CLEAR,
 	OPFS_MESSAGE_TYPE_DELETE,
@@ -91,10 +95,14 @@ export default class OPFSStorage {
 				return true
 			} else {
 				console.error("Failed to initialize storage:", (result as WorkerResponse).error)
+				this.worker?.terminate()
+				this.worker = null
 				return false
 			}
 		} catch (error) {
 			console.error("Error initializing OPFS storage:", error)
+			this.worker?.terminate()
+			this.worker = null
 			return false
 		}
 	}
@@ -126,13 +134,24 @@ export default class OPFSStorage {
 			return false
 		}
 		try {
-			for (const command of commands) {
-				await this.addEvent(command)
-			}
-			return true
+			const encoded = commands.map(encodeAudioCommand)
+			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_APPEND_BATCH, {
+				commands: encoded
+			})
+			return result.success === true || result.queued === true
 		} catch (error) {
 			console.error("Error appending batch:", error)
 			return false
+		}
+	}
+
+	/** Resolves only after earlier appends and metadata writes have reached storage. */
+	async flush(): Promise<void> {
+		if (this.isInitialised) {
+			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_FLUSH, {})
+			if (!result.success) {
+				throw new Error(result.error ?? "Could not flush recording")
+			}
 		}
 	}
 
@@ -140,35 +159,53 @@ export default class OPFSStorage {
 	 * Read all commands from storage with metadata
 	 */
 	async readAll(): Promise<IAudioCommand[]> {
+		return (await this.readStored()).commands
+	}
+
+	/** Restore only resident history; older records remain on disk for an explicit export. */
+	readRecent(limit: number): Promise<{ commands: IAudioCommand[]; count: number }> {
+		return this.readStored(Math.max(1, Math.floor(limit)))
+	}
+
+	private async readStored(
+		limit?: number
+	): Promise<{ commands: IAudioCommand[]; count: number }> {
 		if (!this.isInitialised) {
 			console.warn("Storage not initialized. Call init() first.")
-			return []
+			return { commands: [], count: 0 }
 		}
 
 		try {
-			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_READ, {})
+			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_READ, { limit })
 			if (!(result as WorkerResponse).success) {
-				return []
+				return { commands: [], count: 0 }
 			}
 			const encodedCommands = (result as WorkerResponse).commands as number[][]
 			const audioCommands: IAudioCommand[] = []
 			let skipped = 0
-			for (const encoded of encodedCommands) {
+			for (let index = 0; index < encodedCommands.length; index++) {
+				const encoded = encodedCommands[index]
 				try {
 					audioCommands.push(decodeAudioCommand(new Uint8Array(encoded)))
 				} catch {
 					// A damaged record must not discard the rest of the saved session.
 					skipped++
 				}
+				if (index > 0 && index % 1024 === 0) {
+					await new Promise((resolve) => setTimeout(resolve, 0))
+				}
 			}
 			if (skipped) {
 				console.warn(`Skipped ${skipped} unreadable saved audio command(s).`)
 			}
 
-			return audioCommands
+			return {
+				commands: audioCommands,
+				count: Math.max(0, (result.count ?? encodedCommands.length) - skipped)
+			}
 		} catch (error) {
 			console.error("Error reading commands:", error)
-			return []
+			return { commands: [], count: 0 }
 		}
 	}
 
@@ -181,8 +218,8 @@ export default class OPFSStorage {
 			return null
 		}
 		try {
-			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_READ, {})
-			return (result as WorkerResponse).metadata ?? null
+			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_METADATA, {})
+			return result.metadata ?? null
 		} catch (error) {
 			console.error("Error reading metadata:", error)
 			return null
@@ -199,7 +236,9 @@ export default class OPFSStorage {
 		}
 		try {
 			const encoded = JSON.stringify(metadata)
-			const result = await this.sendMessage("saveMetadata", { metadata: encoded })
+			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_SAVE_METADATA, {
+				metadata: encoded
+			})
 			return (result as WorkerResponse).success ?? false
 		} catch (error) {
 			console.error("Error saving metadata:", error)

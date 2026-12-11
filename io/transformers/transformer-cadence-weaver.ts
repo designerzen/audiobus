@@ -1,8 +1,9 @@
+import { ID_CADENCE_WEAVER } from "../transformer-types"
+export { ID_CADENCE_WEAVER } from "../transformer-types"
 import { TonalProgressionTransformer, conceptChoices } from "./tonal-progression-transformer"
 import type { ProgressionRoute } from "./progression-performer"
 import type { Settings, Voice } from "./performance-transformer"
 
-export const ID_CADENCE_WEAVER = "Cadence-Weaver"
 export class TransformerCadenceWeaver extends TonalProgressionTransformer {
 	type = ID_CADENCE_WEAVER
 	category = "Harmony"

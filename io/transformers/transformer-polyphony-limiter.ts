@@ -1,3 +1,5 @@
+import { ID_POLYPHONY_LIMITER } from "../transformer-types"
+export { ID_POLYPHONY_LIMITER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -6,7 +8,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 
-export const ID_POLYPHONY_LIMITER = "Polyphony-Limiter"
 export class TransformerPolyphonyLimiter extends PerformanceTransformer {
 	type = ID_POLYPHONY_LIMITER
 	category = "Range"

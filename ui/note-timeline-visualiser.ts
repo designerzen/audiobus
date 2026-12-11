@@ -3,6 +3,7 @@ import { EVENT_RESIZE } from "../events/event-constants.ts"
 import TIMELINE_WORKER from "./note-timeline-worker.ts?worker"
 import { AbstractResizeable } from "./abstract-resizeable-canvas"
 import { convertNoteNumberToColour } from "../conversion/note-to-colour"
+import { observeCanvasVisibility } from "./canvas-visibility"
 
 /** Canvas colours from the page's design tokens, with the worker's own as a fallback. */
 const PALETTE_TOKENS = {
@@ -21,6 +22,7 @@ export type TimelineCuts = { cutIn?: number; cutOut?: number }
 export default class NoteTimelineVisualiser extends AbstractResizeable {
 	private interactions = new AbortController()
 	private observer: ResizeObserver
+	private stopVisibility: () => void
 	/** The next click on the timeline places this cut. */
 	private armed?: "in" | "out"
 	/** Called whenever the cut in or end point moves or is cleared. */
@@ -222,6 +224,7 @@ export default class NoteTimelineVisualiser extends AbstractResizeable {
 			}
 		})
 		this.observer.observe(canvas)
+		this.stopVisibility = observeCanvasVisibility(canvas, this.worker)
 	}
 
 	noteOn(note: number, velocity = 1, colour = convertNoteNumberToColour(note)) {
@@ -254,6 +257,7 @@ export default class NoteTimelineVisualiser extends AbstractResizeable {
 	}
 
 	destroy() {
+		this.stopVisibility()
 		this.interactions.abort()
 		this.observer.disconnect()
 		this.worker.terminate()

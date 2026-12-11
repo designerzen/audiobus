@@ -1,3 +1,5 @@
+import { ID_CC_ANIMATOR } from "../transformer-types"
+export { ID_CC_ANIMATOR } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -10,7 +12,6 @@ import {
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { CONTROL_CHANGE } from "../../commands/commands"
 
-export const ID_CC_ANIMATOR = "CC-Animator"
 interface Animation {
 	voices: Set<Voice>
 	template: IAudioCommand

@@ -1,9 +1,10 @@
+import { ID_MELODIC_MEDIATOR } from "../transformer-types"
+export { ID_MELODIC_MEDIATOR } from "../transformer-types"
 import { TonalProgressionTransformer } from "./tonal-progression-transformer"
 import type { ProgressionRoute } from "./progression-performer"
 import type { Settings, Voice } from "./performance-transformer"
 import { melodicMediation, MELODIC_APPROACHES } from "../../tuning/melodic-mediation"
 
-export const ID_MELODIC_MEDIATOR = "Melodic-Mediator"
 export class TransformerMelodicMediator extends TonalProgressionTransformer {
 	type = ID_MELODIC_MEDIATOR
 	category = "Harmony"

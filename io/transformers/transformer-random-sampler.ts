@@ -1,3 +1,5 @@
+import { ID_RANDOM_SAMPLER } from "../transformer-types"
+export { ID_RANDOM_SAMPLER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -20,7 +22,6 @@ import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
  * a T section decides when to play, an X section samples pitches from a
  * spread/bias distribution, and Déjà vu loops or mutates both random streams.
  */
-export const ID_RANDOM_SAMPLER = "Random-Sampler"
 
 export const RANDOM_SAMPLER_SCALES: Record<string, number[]> = {
 	Major: IONIAN_INTERVALS,

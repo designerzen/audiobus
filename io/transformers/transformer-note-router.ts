@@ -1,3 +1,5 @@
+import { ID_NOTE_ROUTER } from "../transformer-types"
+export { ID_NOTE_ROUTER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -8,7 +10,6 @@ import {
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { routeChannelMessage } from "./channel-routing.ts"
 
-export const ID_NOTE_ROUTER = "Note-Router"
 export class TransformerNoteRouter extends PerformanceTransformer {
 	type = ID_NOTE_ROUTER
 	category = "Routing"

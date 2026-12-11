@@ -1,3 +1,5 @@
+import { ID_FILTER } from "../transformer-types"
+export { ID_FILTER } from "../transformer-types"
 /**
  * Filter Transformer
  *
@@ -13,8 +15,6 @@ import * as Commands from "../../commands/commands"
 import type { ITransformer } from "./interface-transformer.ts"
 import { TRANSFORMER_CATEGORY_TUNING } from "./transformer-categories.ts"
 
-export const ID_FILTER = "Filter"
-
 interface Config {
 	mode: "include" | "exclude"
 	lower: number // Lower bound (0-127)
@@ -28,6 +28,7 @@ const DEFAULT_OPTIONS: Config = {
 }
 
 export class TransformerFilter extends Transformer<Config> implements ITransformer {
+	readonly mutatesCommands = false
 	type = ID_FILTER
 
 	category = TRANSFORMER_CATEGORY_TUNING

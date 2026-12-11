@@ -1,3 +1,5 @@
+import { ID_GROOVE } from "../transformer-types"
+export { ID_GROOVE } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import {
 	PerformanceTransformer,
@@ -7,8 +9,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
-
-export const ID_GROOVE = "Groove"
 
 /** Nonnegative, periodic time warps let live input acquire groove without lookahead. */
 export class TransformerGroove extends PerformanceTransformer {

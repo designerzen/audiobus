@@ -1,6 +1,6 @@
 import type { DeviceClassification, DeviceAttribution } from "./device-classification.ts"
 import type { DeviceRequirementId } from "./device-requirements"
-import { AI_TRANSFORMER_MODELS } from "./transformers/transformer-ai-music"
+import { AI_TRANSFORMER_MODELS } from "./transformers/ai-transformer-models"
 import { AI_MODELS, MAGENTA_ATTRIBUTION } from "./inputs/ai-model-catalogue"
 /**
  * Transformer Definitions
@@ -13,7 +13,7 @@ import { AI_MODELS, MAGENTA_ATTRIBUTION } from "./inputs/ai-model-catalogue"
  * This provides a single source of truth for transformer UI presentation
  */
 
-import { TRANSFORMER_TYPE } from "./transformer-factory"
+import { TRANSFORMER_TYPE } from "./transformer-types"
 
 const MUTABLE_INSTRUMENTS_ATTRIBUTION: DeviceAttribution = {
 	author: "Emilie Gillet (Mutable Instruments Marbles)",

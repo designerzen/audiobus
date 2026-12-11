@@ -1,3 +1,5 @@
+import { ID_SCALE_EXPLORER } from "../transformer-types"
+export { ID_SCALE_EXPLORER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	noteKey,
@@ -10,8 +12,6 @@ import {
 	scaleExplorerControls
 } from "../scale-explorer-controls"
 import { pitchSetMask, quantisePitchSet } from "../../tuning/pitch-class-set"
-
-export const ID_SCALE_EXPLORER = "Scale-Explorer"
 
 export class TransformerScaleExplorer extends PerformanceTransformer {
 	type = ID_SCALE_EXPLORER

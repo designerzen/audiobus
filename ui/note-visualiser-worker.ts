@@ -1,5 +1,5 @@
 import { NOTE_ON, NOTE_OFF } from "../commands/commands.ts"
-import { EVENT_RESIZE } from "../events/event-constants.ts"
+import { EVENT_RESIZE, EVENT_VISIBILITY_CHANGE } from "../events/event-constants.ts"
 // The original background effect: smear coloured notes across a transparent canvas.
 let canvas: OffscreenCanvas
 let context: OffscreenCanvasRenderingContext2D
@@ -9,6 +9,13 @@ let vertical = false
 let firstNote = 0
 let noteCount = 128
 let lastFrame = 0
+let visible = true
+let frame = 0
+function scheduleRender() {
+	if (canvas && visible && !frame) {
+		frame = requestAnimationFrame(render)
+	}
+}
 const noteDepth = 10
 const gap = noteDepth - 1
 const active = new Map<number, { colour: string; count: number }>()
@@ -28,6 +35,10 @@ function drawNote(note: number, colour: string) {
 }
 
 function render(time: number) {
+	frame = 0
+	if (!visible) {
+		return
+	}
 	const interval = 1000 / 60
 	const elapsed = time - lastFrame
 	// rAF timestamps fluctuate around 16.67 ms. Preserve the remainder so
@@ -42,10 +53,21 @@ function render(time: number) {
 			drawNote(note, data.colour)
 		}
 	}
-	requestAnimationFrame(render)
+	scheduleRender()
 }
 
 globalThis.onmessage = ({ data }) => {
+	if (data.type === EVENT_VISIBILITY_CHANGE) {
+		visible = data.visible
+		if (!visible) {
+			cancelAnimationFrame(frame)
+			frame = 0
+		} else {
+			lastFrame = performance.now()
+			scheduleRender()
+		}
+		return
+	}
 	if (data.canvas) {
 		canvas = data.canvas
 		context = canvas.getContext("2d")!
@@ -54,7 +76,7 @@ globalThis.onmessage = ({ data }) => {
 		noteCount = data.notes?.length || 128
 		mirror = new OffscreenCanvas(canvas.width, canvas.height)
 		mirrorContext = mirror.getContext("2d")!
-		requestAnimationFrame(render)
+		scheduleRender()
 		return
 	}
 	switch (data.type) {
@@ -65,7 +87,9 @@ globalThis.onmessage = ({ data }) => {
 					count: (active.get(data.note)?.count ?? 0) + 1
 				})
 				// Preserve notes that begin and end between animation frames.
-				drawNote(data.note, data.colour)
+				if (visible) {
+					drawNote(data.note, data.colour)
+				}
 				break
 			}
 		// MIDI note-on with zero velocity is a note-off.

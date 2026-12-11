@@ -1,3 +1,5 @@
+import { ID_MICROTONALITY } from "../transformer-types"
+export { ID_MICROTONALITY } from "../transformer-types"
 /**
  * Take note Ons and detune the note to match the specified
  * microtonal scale using the pitfalls library.
@@ -15,8 +17,6 @@ import { TRANSFORMER_CATEGORY_TUNING } from "./transformer-categories.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import * as Commands from "../../commands/commands"
 import type Pitches from "pitfalls/ts/pitches.ts"
-
-export const ID_MICROTONALITY = "Micro-Tonality"
 
 interface Config {
 	enabled: number // 1 for on, 0 for off

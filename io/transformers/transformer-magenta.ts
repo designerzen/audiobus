@@ -1,3 +1,5 @@
+import { ID_MAGENTA } from "../transformer-types"
+export { ID_MAGENTA } from "../transformer-types"
 import { Transformer } from "./abstract-transformer.ts"
 import { musicAttribution } from "../inputs/ai-music-attribution"
 import { AI_MODELS } from "../inputs/ai-model-catalogue"
@@ -15,8 +17,6 @@ import type { MelodyNote, MagentaRequest } from "./magenta-messages.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { FieldConfig } from "./interface-transformer.ts"
 import type { Timer } from "netronome"
-
-export const ID_MAGENTA = "Magenta-Melody"
 
 const ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 const SCALES: Record<string, number[]> = {

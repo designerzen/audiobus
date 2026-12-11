@@ -1,6 +1,7 @@
+import { ID_INTERVAL_STACK } from "../transformer-types"
+export { ID_INTERVAL_STACK } from "../transformer-types"
 import { PerformanceTransformer, type Settings, type Voice } from "./performance-transformer.ts"
 
-export const ID_INTERVAL_STACK = "Interval-Stack"
 export function parseIntervals(text: string): number[] {
 	const tokens = text.trim().split(/[\s,;]+/)
 	if (!text.trim() || tokens.length > 8 || tokens.some((token) => !/^[+-]?\d+$/.test(token))) {

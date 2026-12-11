@@ -1,3 +1,5 @@
+import { ID_CHORD_BLOOM } from "../transformer-types"
+export { ID_CHORD_BLOOM } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -6,8 +8,6 @@ import {
 } from "./performance-transformer"
 import { parseIntervals } from "./transformer-interval-stack"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
-
-export const ID_CHORD_BLOOM = "Chord-Bloom"
 
 export class TransformerChordBloom extends PerformanceTransformer {
 	type = ID_CHORD_BLOOM

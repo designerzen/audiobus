@@ -1,9 +1,10 @@
+import { ID_BROWSER_AI } from "../transformer-types"
+export { ID_BROWSER_AI } from "../transformer-types"
 import { TransformerNoteMapper } from "./transformer-note-mapper"
 import type { Settings } from "./performance-transformer"
 import type { FieldConfig } from "./interface-transformer"
 import { promptBrowserAI } from "../browser-ai"
 
-export const ID_BROWSER_AI = "Browser-AI-Harmony"
 const SCHEMA = {
 	type: "array",
 	minItems: 12,

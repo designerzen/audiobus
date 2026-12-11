@@ -1,3 +1,5 @@
+import { ID_CC_MAPPER } from "../transformer-types"
+export { ID_CC_MAPPER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	clamp,
@@ -9,7 +11,6 @@ import {
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { CONTROL_CHANGE } from "../../commands/commands"
 
-export const ID_CC_MAPPER = "CC-Mapper"
 export class TransformerCCMapper extends PerformanceTransformer {
 	type = ID_CC_MAPPER
 	category = "Routing"

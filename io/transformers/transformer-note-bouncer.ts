@@ -1,3 +1,5 @@
+import { ID_NOTE_BOUNCER } from "../transformer-types"
+export { ID_NOTE_BOUNCER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -6,7 +8,6 @@ import {
 } from "./performance-transformer.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 
-export const ID_NOTE_BOUNCER = "Note-Bouncer"
 export class TransformerNoteBouncer extends PerformanceTransformer {
 	type = ID_NOTE_BOUNCER
 	category = "Pattern"

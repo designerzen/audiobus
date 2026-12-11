@@ -1,3 +1,5 @@
+import { ID_RHYTHM_WEAVE } from "../transformer-types"
+export { ID_RHYTHM_WEAVE } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -6,7 +8,6 @@ import {
 	type Voice
 } from "./performance-transformer"
 
-export const ID_RHYTHM_WEAVE = "Rhythm-Weave"
 interface Weave {
 	step: number
 	at: number

@@ -1,10 +1,10 @@
+import { ID_NOTE_REVERB } from "../transformer-types"
+export { ID_NOTE_REVERB } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { Timer } from "netronome"
 import { NOTE_ON, NOTE_OFF } from "../../commands/commands"
 import { Transformer } from "./abstract-transformer.ts"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
-
-export const ID_NOTE_REVERB = "Note-Reverb"
 
 interface Config {
 	enabled: boolean
@@ -16,6 +16,7 @@ interface Config {
 const DEFAULT_OPTIONS: Config = { enabled: true, repeats: 4, delay: 125, decay: 0.6 }
 
 export class TransformerNoteReverb extends Transformer<Config> {
+	readonly mutatesCommands = false
 	type = ID_NOTE_REVERB
 	category = TRANSFORMER_CATEGORY_TIMING
 

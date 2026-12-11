@@ -1,3 +1,5 @@
+import { ID_RANDOMISER } from "../transformer-types"
+export { ID_RANDOMISER } from "../transformer-types"
 /**
  * Randomiser Transformer
  *
@@ -15,8 +17,6 @@ import type { ITransformer } from "./interface-transformer.ts"
 import { TRANSFORMER_CATEGORY_TUNING } from "./transformer-categories.ts"
 import { cloneAudioCommand } from "../../commands/audio-command-factory.ts"
 
-export const ID_RANDOMISER = "Randomiser"
-
 interface Config {
 	random: number // Probability (0-100) that a note will be shifted
 	offset: number // Maximum range in semitones the note can be moved (up or down)
@@ -28,6 +28,7 @@ const DEFAULT_OPTIONS: Config = {
 }
 
 export class TransformerRandomiser extends Transformer<Config> implements ITransformer {
+	readonly mutatesCommands = false
 	type = ID_RANDOMISER
 
 	category = TRANSFORMER_CATEGORY_TUNING
@@ -141,10 +142,6 @@ export class TransformerRandomiser extends Transformer<Config> implements ITrans
 				const randomisedCommand = cloneAudioCommand(command)
 				randomisedCommand.number = clampedNoteNumber
 
-				console.log(
-					`[RANDOMISER] NOTE_ON: Shifted note ${command.number} by ${shift} to ${clampedNoteNumber}`
-				)
-
 				return randomisedCommand
 			}
 
@@ -155,7 +152,6 @@ export class TransformerRandomiser extends Transformer<Config> implements ITrans
 
 				if (randomisedNote === undefined) {
 					// No active note found - pass through as is
-					console.log(`[RANDOMISER] NOTE_OFF: No active note found for ${command.number}`)
 					return command
 				}
 

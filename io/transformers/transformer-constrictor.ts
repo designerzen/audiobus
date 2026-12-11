@@ -1,3 +1,5 @@
+import { ID_CONSTRICTOR } from "../transformer-types"
+export { ID_CONSTRICTOR } from "../transformer-types"
 import type { Timer } from "netronome"
 import type { ITransformer } from "./interface-transformer.ts"
 import { Transformer } from "./abstract-transformer.ts"
@@ -5,8 +7,6 @@ import { TRANSFORMER_CATEGORY_TUNING } from "./transformer-categories.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { NOTE_OFF, NOTE_ON } from "../../commands/commands"
 import { copyCommand } from "./performance-transformer.ts"
-
-export const ID_CONSTRICTOR = "Constrictor"
 
 function foldNoteToRange(note: number, low: number, high: number): number {
 	const min = Math.max(0, Math.min(127, Math.min(low, high)))
@@ -21,7 +21,10 @@ function foldNoteToRange(note: number, low: number, high: number): number {
 	return Math.max(min, Math.min(max, folded))
 }
 
-export class TransformerConstrictor extends Transformer<Record<string, number>> implements ITransformer {
+export class TransformerConstrictor
+	extends Transformer<Record<string, number>>
+	implements ITransformer
+{
 	type = ID_CONSTRICTOR
 	category = TRANSFORMER_CATEGORY_TUNING
 	#active = new Map<string, number[]>()
@@ -104,7 +107,8 @@ export class TransformerConstrictor extends Transformer<Record<string, number>> 
 		return commands.map((command) => {
 			const isNoteOn = command.type === NOTE_ON && (command.velocity ?? 0) > 0
 			const isNoteOff =
-				command.type === NOTE_OFF || (command.type === NOTE_ON && (command.velocity ?? 0) === 0)
+				command.type === NOTE_OFF ||
+				(command.type === NOTE_ON && (command.velocity ?? 0) === 0)
 			if (!isNoteOn && !isNoteOff) {
 				return command
 			}
@@ -114,7 +118,9 @@ export class TransformerConstrictor extends Transformer<Record<string, number>> 
 				const queue = this.#active.get(key) ?? []
 				queue.push(folded)
 				this.#active.set(key, queue)
-				return folded === command.number ? command : copyCommand(command, { number: folded })
+				return folded === command.number
+					? command
+					: copyCommand(command, { number: folded })
 			}
 			const queue = this.#active.get(key)
 			const folded = queue?.shift()

@@ -1,3 +1,5 @@
+import { ID_ENSEMBLE } from "../transformer-types"
+export { ID_ENSEMBLE } from "../transformer-types"
 import { Transformer } from "./abstract-transformer"
 import type { FieldConfig } from "./interface-transformer"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
@@ -25,7 +27,6 @@ import { loadMidi, midiSong, type MidiSong } from "../midi-song"
 import { notifyControls, notifyControlSchema } from "../component-ui"
 import type { ControlValue } from "control-surface/types"
 
-export const ID_ENSEMBLE = "Ensemble"
 export const ENSEMBLE_KEYS = "asdfghjklqwertyui".split("")
 const TIMING_FIELDS: Record<EnsembleMode, string[]> = {
 	perform: ["recoveryBars", "chordWindowMs", "pauseBeats"],
@@ -504,7 +505,9 @@ export class TransformerEnsemble extends Transformer<Config> {
 				value = Math.floor(Number(value))
 			}
 		}
-		if (key === "mode" && value === "assisted") value = "perform"
+		if (key === "mode" && value === "assisted") {
+			value = "perform"
+		}
 		if (
 			key === "mode" &&
 			!["perform", "assisted", "together", "conductor"].includes(String(value))
@@ -723,13 +726,21 @@ export class TransformerEnsemble extends Transformer<Config> {
 		for (const [channel, nodes] of this.partCues) {
 			const feedback = this.session.partFeedback(channel)
 			for (const node of nodes) {
-				if (node.textContent !== feedback.message) node.textContent = feedback.message
-				if (node.dataset.phase !== feedback.phase) node.dataset.phase = feedback.phase
+				if (node.textContent !== feedback.message) {
+					node.textContent = feedback.message
+				}
+				if (node.dataset.phase !== feedback.phase) {
+					node.dataset.phase = feedback.phase
+				}
 				const tile = node.closest<HTMLElement>(".ensemble-part")
 				if (tile) {
-					if (tile.dataset.phase !== feedback.phase) tile.dataset.phase = feedback.phase
+					if (tile.dataset.phase !== feedback.phase) {
+						tile.dataset.phase = feedback.phase
+					}
 					const role = this.session.partRole(channel)
-					if (tile.dataset.role !== role) tile.dataset.role = role
+					if (tile.dataset.role !== role) {
+						tile.dataset.role = role
+					}
 				}
 				if (node.dataset.accepted !== String(feedback.accepted)) {
 					node.dataset.accepted = String(feedback.accepted)
@@ -748,7 +759,9 @@ export class TransformerEnsemble extends Transformer<Config> {
 				const pulse = this.session.state.running ? Math.floor((feedback.beat % 1) * 8) : -1
 				if (node.dataset.pulse !== String(pulse)) {
 					node.dataset.pulse = String(pulse)
-					if (tile) tile.dataset.pulse = String(pulse)
+					if (tile) {
+						tile.dataset.pulse = String(pulse)
+					}
 				}
 				const approachPercent = String(Math.round((feedback.approach ?? 0) * 100))
 				if (node.dataset.approach !== approachPercent) {
@@ -766,7 +779,11 @@ export class TransformerEnsemble extends Transformer<Config> {
 		}
 		for (const [channel, nodes] of this.partStatuses) {
 			const text = this.config.mode === "perform" ? this.session.partState(channel) : ""
-			for (const node of nodes) if (node.textContent !== text) node.textContent = text
+			for (const node of nodes) {
+				if (node.textContent !== text) {
+					node.textContent = text
+				}
+			}
 		}
 		for (const listener of this.feedbackListeners) {
 			listener()

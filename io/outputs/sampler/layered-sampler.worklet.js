@@ -52,6 +52,11 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 	apply(event) {
 		if (event.type === "bend") {
 			this.bends.set(event.part, event.value)
+			for (const voice of this.voices) {
+				if (voice.part === event.part) {
+					voice.playbackRate = voice.rate * 2 ** (event.value / 12)
+				}
+			}
 			return
 		}
 		if (event.type === "off") {
@@ -101,6 +106,8 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 					: layer.filter === "bandpass"
 						? [alpha, 0, -alpha]
 						: [(1 - cos) / 2, 1 - cos, (1 - cos) / 2]
+			const rate =
+				(layer.sampleRate / sampleRate) * 2 ** ((event.note - layer.root + layer.tune) / 12)
 			this.voices.push({
 				part: event.part,
 				note: event.note,
@@ -112,9 +119,8 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 					gain *
 					(1 - layer.velocitySensitivity + event.velocity * layer.velocitySensitivity) *
 					layer.gain,
-				rate:
-					(layer.sampleRate / sampleRate) *
-					2 ** ((event.note - layer.root + layer.tune) / 12),
+				rate,
+				playbackRate: rate * 2 ** ((this.bends.get(event.part) ?? 0) / 12),
 				b: b.map((value) => value / a0),
 				a1: (-2 * cos) / a0,
 				a2: (1 - alpha) / a0,
@@ -202,11 +208,17 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 						outputs[voice.part][ch][frame] += value * voice.gain * voice.level
 					}
 				}
-				voice.position += voice.rate * 2 ** ((this.bends.get(voice.part) ?? 0) / 12)
+				voice.position += voice.playbackRate
 				voice.age++
 			}
 		}
-		this.voices = this.voices.filter((voice) => !voice.done)
+		let alive = 0
+		for (const voice of this.voices) {
+			if (!voice.done) {
+				this.voices[alive++] = voice
+			}
+		}
+		this.voices.length = alive
 		return true
 	}
 }

@@ -1,3 +1,5 @@
+import { ID_NOTE_MAPPER } from "../transformer-types"
+export { ID_NOTE_MAPPER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	copyCommand,
@@ -7,7 +9,6 @@ import {
 } from "./performance-transformer.ts"
 import { CONTROL_CHANGE, NOTE_OFF } from "../../commands/commands"
 
-export const ID_NOTE_MAPPER = "Note-Mapper"
 export function parseNoteMap(value: string): Map<number, number[]> {
 	const mapping = new Map<number, number[]>()
 	if (!value.trim()) {

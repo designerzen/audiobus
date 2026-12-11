@@ -1,3 +1,5 @@
+import { ID_TOPOGRAPHIC_DRUMS } from "../transformer-types"
+export { ID_TOPOGRAPHIC_DRUMS } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -15,7 +17,6 @@ import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
  * level is compared with a per-instrument density threshold. The map below is
  * original to HarmonEasy; Grids' own pattern data is not used.
  */
-export const ID_TOPOGRAPHIC_DRUMS = "Topographic-Drums"
 
 export const TOPOGRAPHIC_STEPS = 32
 export const ACCENT_LEVEL = 192

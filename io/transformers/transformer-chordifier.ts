@@ -1,3 +1,5 @@
+import { ID_CHORDIFIER } from "../transformer-types"
+export { ID_CHORDIFIER } from "../transformer-types"
 /**
  * Takes one note and a chord type and create
  * a chord with the given root note and chord type
@@ -18,8 +20,6 @@ import type { Timer } from "netronome"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { ITransformer } from "./interface-transformer.ts"
 import { ALL_KEYBOARD_NUMBERS } from "../inputs/input-onscreen-keyboard.ts"
-
-export const ID_CHORDIFIER = "Chordifier"
 
 interface Config {
 	simultaneous: number

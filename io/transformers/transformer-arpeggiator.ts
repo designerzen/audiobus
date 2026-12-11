@@ -1,3 +1,5 @@
+import { ID_ARPEGGIATOR } from "../transformer-types"
+export { ID_ARPEGGIATOR } from "../transformer-types"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
 import { beatSeconds, type Settings, type Voice } from "./performance-transformer.ts"
 import {
@@ -8,8 +10,6 @@ import {
 	type LoopStep
 } from "./chord-loop-transformer.ts"
 import { Arpeggio, HARP_ARPEGGIO_VARIATION } from "../../timing/arpeggio.ts"
-
-export const ID_ARPEGGIATOR = "Arpeggiator"
 
 const HARP_OCTAVE_SPAN = new Arpeggio().configure(HARP_ARPEGGIO_VARIATION).octaveSpan
 

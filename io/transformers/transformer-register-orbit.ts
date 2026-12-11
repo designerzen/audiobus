@@ -1,3 +1,5 @@
+import { ID_REGISTER_ORBIT } from "../transformer-types"
+export { ID_REGISTER_ORBIT } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -6,7 +8,6 @@ import {
 	type Voice
 } from "./performance-transformer"
 
-export const ID_REGISTER_ORBIT = "Register-Orbit"
 interface Orbit {
 	step: number
 	at: number

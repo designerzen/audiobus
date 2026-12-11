@@ -1,3 +1,5 @@
+import { ID_IMPROV_PARTNER } from "../transformer-types"
+export { ID_IMPROV_PARTNER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -9,7 +11,6 @@ import type { IAudioCommand } from "../../commands/audio-command-interface"
 import type { Timer } from "netronome"
 import { quantisePitchSet, pitchSetMask } from "../../tuning/pitch-class-set"
 
-export const ID_IMPROV_PARTNER = "Improvisation-Partner"
 interface MotifNote {
 	pitch: number
 	velocity: number

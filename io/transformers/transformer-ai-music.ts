@@ -1,8 +1,15 @@
+export {
+	ID_AI_IMPROV,
+	ID_AI_MELODY,
+	ID_AI_DRUMS,
+	ID_AI_MELODY_VARIATION,
+	ID_AI_TRIO_VARIATION
+} from "../transformer-types"
 import { Transformer } from "./abstract-transformer"
 import { beatSeconds, copyCommand, noteKey } from "./performance-transformer"
 import { NOTE_ON, NOTE_OFF } from "../../commands/commands"
 import { AI_MODELS, type AIModelDefinition } from "../inputs/ai-model-catalogue"
-import { AI_IMPROV, AI_MELODY, AI_DRUMS, AI_MUSIC_VAE, AI_TRIO } from "../inputs/input-types"
+import { AI_IMPROV } from "../inputs/input-types"
 import {
 	AI_MUSIC_GENERATE,
 	AI_MUSIC_RESULT,
@@ -16,18 +23,8 @@ import type { IAudioCommand } from "../../commands/audio-command-interface"
 import type { FieldConfig } from "./interface-transformer"
 import type { Timer } from "netronome"
 
-export const ID_AI_IMPROV = "AI-Improv"
-export const ID_AI_MELODY = "AI-Melody"
-export const ID_AI_DRUMS = "AI-Drums"
-export const ID_AI_MELODY_VARIATION = "AI-Melody-Variation"
-export const ID_AI_TRIO_VARIATION = "AI-Trio-Variation"
-export const AI_TRANSFORMER_MODELS = {
-	[ID_AI_IMPROV]: AI_IMPROV,
-	[ID_AI_MELODY]: AI_MELODY,
-	[ID_AI_DRUMS]: AI_DRUMS,
-	[ID_AI_MELODY_VARIATION]: AI_MUSIC_VAE,
-	[ID_AI_TRIO_VARIATION]: AI_TRIO
-}
+export { AI_TRANSFORMER_MODELS } from "./ai-transformer-models"
+import { AI_TRANSFORMER_MODELS } from "./ai-transformer-models"
 const DEFAULTS = {
 	enabled: 1,
 	modelId: AI_IMPROV as string,

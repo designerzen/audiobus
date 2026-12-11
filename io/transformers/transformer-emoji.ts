@@ -1,3 +1,5 @@
+import { ID_EMOJI } from "../transformer-types"
+export { ID_EMOJI } from "../transformer-types"
 /**
  * Transforms incoming notes into a chord that matches the emotion of a given emoji
  * Happy emojis → major/bright chords
@@ -42,8 +44,6 @@ import {
 import type { Timer } from "netronome"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { FieldConfig, ITransformer } from "./interface-transformer.ts"
-
-export const ID_EMOJI = "Moodifier"
 
 export const EMOJI_VOICING_SIMPLE = "simple"
 export const EMOJI_VOICING_EXPRESSIVE = "expressive"

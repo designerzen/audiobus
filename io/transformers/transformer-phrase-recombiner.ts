@@ -1,3 +1,5 @@
+import { ID_PHRASE_RECOMBINER } from "../transformer-types"
+export { ID_PHRASE_RECOMBINER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -7,7 +9,6 @@ import {
 } from "./performance-transformer.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 
-export const ID_PHRASE_RECOMBINER = "Phrase-Recombiner"
 interface CapturedNote {
 	command: IAudioCommand
 	offset: number

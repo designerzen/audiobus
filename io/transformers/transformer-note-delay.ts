@@ -1,3 +1,5 @@
+import { ID_NOTE_DELAY } from "../transformer-types"
+export { ID_NOTE_DELAY } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { Transformer } from "./abstract-transformer.ts"
 import "../../commands/audio-command.ts"
@@ -5,8 +7,6 @@ import * as Commands from "../../commands/commands"
 import type { Timer } from "netronome"
 import type { ITransformer } from "./interface-transformer.ts"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
-
-export const ID_NOTE_DELAY = "Note-Delay"
 
 interface Config {
 	useTimeDivision: boolean // true = time division, false = milliseconds
@@ -32,6 +32,7 @@ const DEFAULT_OPTIONS: Config = {
  * - accumulate: When enabled, each note gets progressively more delay (spread effect)
  */
 export class TransformerNoteDelay extends Transformer<Config> implements ITransformer {
+	readonly mutatesCommands = false
 	type = ID_NOTE_DELAY
 	category = TRANSFORMER_CATEGORY_TIMING
 
@@ -127,12 +128,6 @@ export class TransformerNoteDelay extends Transformer<Config> implements ITransf
 			// String values like timeDivision
 			;(this.config as any)[key] = val
 		}
-		console.log("[NOTE_DELAY] Config updated:", {
-			key,
-			val,
-			parsed: (this.config as any)[key],
-			fullConfig: this.config
-		})
 	}
 
 	/**
@@ -184,21 +179,7 @@ export class TransformerNoteDelay extends Transformer<Config> implements ITransf
 		const delaySeconds = delayMs / 1000
 
 		// Convert accumulate to boolean (it might come as 0/1 from UI)
-		console.log("ACCUMULATE?", this.config)
 		const shouldAccumulate = Boolean(this.config.accumulate)
-
-		console.log("[NOTE_DELAY] Transform called", {
-			enabled: this.config.enabled,
-			commandCount: commands.length,
-			useTimeDivision: this.config.useTimeDivision,
-			timeDivision: this.config.timeDivision,
-			delayMs: this.config.delayMs,
-			accumulate: this.config.accumulate,
-			shouldAccumulate,
-			bpm,
-			calculatedDelayMs: delayMs,
-			delaySeconds
-		})
 
 		// Track NOTE_ON/NOTE_OFF indices for accumulation
 		// Map to track which NOTE_OFF corresponds to which NOTE_ON index
@@ -237,21 +218,6 @@ export class TransformerNoteDelay extends Transformer<Config> implements ITransf
 				// Fallback: just add delay to current time
 				delayedCommand.startAt = currentDelay
 			}
-
-			console.log("[NOTE_DELAY] Delayed command", {
-				type: command.type,
-				noteNumber: command.number,
-				originalStartAt: command.startAt,
-				originalTime: command.time,
-				newStartAt: delayedCommand.startAt,
-				currentDelay,
-				shouldAccumulate,
-				accumulateIndex: shouldAccumulate
-					? command.type === Commands.NOTE_ON
-						? noteOnIndex - 1
-						: noteDelayMap.get(command.number)
-					: "N/A"
-			})
 
 			return delayedCommand
 		})

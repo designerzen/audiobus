@@ -8,6 +8,7 @@ import { AbstractResizeable } from "./abstract-resizeable-canvas.ts"
 import type { IAudioOutput } from "../io/outputs/output-interface.ts"
 import type NoteModel from "../models/note-model.ts"
 import { convertNoteNumberToColour } from "../conversion/note-to-colour"
+import { observeCanvasVisibility } from "./canvas-visibility"
 
 export default class NoteVisualiser extends AbstractResizeable implements IAudioOutput {
 	static ID: number = 0
@@ -27,6 +28,7 @@ export default class NoteVisualiser extends AbstractResizeable implements IAudio
 	mouseX: number = 0
 	mouseY: number = 0
 	private observer: ResizeObserver
+	private stopVisibility: () => void
 
 	#uuid: string = "Output-Note-Visualiser-" + NoteVisualiser.ID++
 	#blendMode: number = 23
@@ -83,6 +85,7 @@ export default class NoteVisualiser extends AbstractResizeable implements IAudio
 			}
 		})
 		this.observer.observe(canvas)
+		this.stopVisibility = observeCanvasVisibility(canvas, this.worker)
 	}
 
 	/**
@@ -131,6 +134,7 @@ export default class NoteVisualiser extends AbstractResizeable implements IAudio
 	}
 
 	destroy() {
+		this.stopVisibility()
 		this.observer.disconnect()
 		this.worker.terminate()
 	}

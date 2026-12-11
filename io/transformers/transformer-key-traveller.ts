@@ -1,8 +1,9 @@
+import { ID_KEY_TRAVELLER } from "../transformer-types"
+export { ID_KEY_TRAVELLER } from "../transformer-types"
 import { TonalProgressionTransformer } from "./tonal-progression-transformer"
 import type { ProgressionRoute } from "./progression-performer"
 import type { Settings, Voice } from "./performance-transformer"
 
-export const ID_KEY_TRAVELLER = "Key-Traveller"
 export class TransformerKeyTraveller extends TonalProgressionTransformer {
 	type = ID_KEY_TRAVELLER
 	category = "Harmony"

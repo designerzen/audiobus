@@ -1,3 +1,5 @@
+import { ID_QUANTISE } from "../transformer-types"
+export { ID_QUANTISE } from "../transformer-types"
 /**
  * Put into time domain
  */
@@ -6,8 +8,6 @@ import type { Timer } from "netronome"
 import { Transformer } from "./abstract-transformer.ts"
 import type { ITransformer } from "./interface-transformer.ts"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
-
-export const ID_QUANTISE = "Quantiser"
 
 interface Config {
 	step: number
@@ -22,6 +22,7 @@ const DEFAULT_OPTIONS: Config = {
 }
 
 export class TransformerQuantise extends Transformer<Config> implements ITransformer {
+	readonly handlesMidiControls = true
 	type = ID_QUANTISE
 	category = TRANSFORMER_CATEGORY_TIMING
 

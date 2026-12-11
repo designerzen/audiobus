@@ -1,3 +1,5 @@
+import { ID_MPE_ENCODER } from "../transformer-types"
+export { ID_MPE_ENCODER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	copyCommand,
@@ -28,7 +30,6 @@ import {
 	type MpeZoneName
 } from "../../midi/mpe.ts"
 
-export const ID_MPE_ENCODER = "MPE-Encoder"
 const ZONE_SETTINGS = ["zone", "members", "memberBendRange", "masterBendRange", "configure"]
 
 interface Expression {

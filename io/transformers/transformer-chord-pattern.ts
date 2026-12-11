@@ -1,7 +1,7 @@
+import { ID_CHORD_PATTERN } from "../transformer-types"
+export { ID_CHORD_PATTERN } from "../transformer-types"
 import { beatSeconds, type Settings, type Voice } from "./performance-transformer.ts"
 import { ChordLoopTransformer, COLLECT_CONTROL, type LoopStep } from "./chord-loop-transformer.ts"
-
-export const ID_CHORD_PATTERN = "Chord-Pattern"
 
 /**
  * One character per step: "x" the whole chord, "X" the whole chord accented,

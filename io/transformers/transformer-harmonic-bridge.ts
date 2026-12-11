@@ -1,8 +1,9 @@
+import { ID_HARMONIC_BRIDGE } from "../transformer-types"
+export { ID_HARMONIC_BRIDGE } from "../transformer-types"
 import { TonalProgressionTransformer, conceptChoices } from "./tonal-progression-transformer"
 import type { ProgressionRoute } from "./progression-performer"
 import type { Settings, Voice } from "./performance-transformer"
 
-export const ID_HARMONIC_BRIDGE = "Harmonic-Bridge"
 export class TransformerHarmonicBridge extends TonalProgressionTransformer {
 	type = ID_HARMONIC_BRIDGE
 	category = "Harmony"

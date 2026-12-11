@@ -1,3 +1,5 @@
+import { ID_BERNOULLI_GATE } from "../transformer-types"
+export { ID_BERNOULLI_GATE } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -11,7 +13,6 @@ import {
  * coin and is sent to outcome A or B. Toggle mode flips the previous outcome
  * with the given probability instead of choosing afresh.
  */
-export const ID_BERNOULLI_GATE = "Bernoulli-Gate"
 interface Toss {
 	at: number
 	b: boolean

@@ -1,3 +1,5 @@
+import { ID_LEGATO } from "../transformer-types"
+export { ID_LEGATO } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -6,7 +8,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 
-export const ID_LEGATO = "Legato"
 export class TransformerLegato extends PerformanceTransformer {
 	type = ID_LEGATO
 	category = "Duration"

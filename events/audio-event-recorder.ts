@@ -4,8 +4,6 @@
 
 import { NOTE_OFF, NOTE_ON } from "../commands/commands"
 import AudioEvent from "../models/audio-event.ts"
-import AudioCommand from "../commands/audio-command.ts"
-import { createAudioCommand } from "../commands/audio-command-factory.ts"
 
 import type OPFSStorage from "../storage/opfs-storage.ts"
 import type { IAudioCommand } from "../commands/audio-command-interface.ts"
@@ -28,6 +26,15 @@ export default class AudioEventRecorder extends EventTarget {
 	#name: string = "Recording"
 
 	#storage: OPFSStorage | null = null
+	#pending: AudioEvent[] = []
+	#saveTimer: ReturnType<typeof setTimeout> | undefined
+	#saving: Promise<void> = Promise.resolve()
+	#createdAt = Date.now()
+	#quantity = 0
+	#archived = 0
+	#generation = 0
+	#memoryLimit: number
+	#metadataDirty = false
 
 	get name(): string {
 		return this.#name
@@ -42,29 +49,40 @@ export default class AudioEventRecorder extends EventTarget {
 	}
 
 	get quantity(): number {
-		return this.#events.length
+		return this.#quantity
 	}
 
+	/** Recent events when a memory limit is configured; snapshot() reads the complete take. */
 	get events(): AudioEvent[] {
 		return this.#events
 	}
 
 	set enabled(value: boolean) {
 		this.#enabled = value
+		if (!value) {
+			void this.flush().catch((error) => console.error("Could not flush recording", error))
+		}
 	}
 
-	constructor(name: string = "Harmoneasy") {
+	constructor(name: string = "Harmoneasy", options: { memoryLimit?: number } = {}) {
 		super()
 		this.#name = name
+		this.#memoryLimit = Math.max(1, options.memoryLimit ?? Infinity)
 	}
 
-	setStorage(storage: OPFSStorage) {
+	setStorage(storage: OPFSStorage | null) {
 		this.#storage = storage
+		if (!storage) {
+			this.#pending = []
+		}
 	}
 
 	addEvents(events: AudioEvent[]): IAudioCommand[] {
 		if (this.#enabled) {
-			events.forEach((event) => this.addEvent(event))
+			for (const event of events) {
+				this.retain(event)
+			}
+			this.scheduleSave()
 		}
 		return this.#events
 	}
@@ -74,68 +92,146 @@ export default class AudioEventRecorder extends EventTarget {
 			return event
 		}
 
-		this.#events.push(event)
-
-		if (this.#storage) {
-			this.saveEventToStorage(event)
-			// Update metadata on each event
-			this.updateMetadata()
-		}
-
-		if (this.#duration < event.startAt) {
-			this.#duration = event.startAt
-		}
+		this.retain(event)
+		this.scheduleSave()
 		return event
 	}
 
-	/**
-	 * Save AudioEvent to OPFS storage in real-time
-	 */
-	private async saveEventToStorage(event: AudioEvent): Promise<void> {
-		if (!this.#storage) {
-			return
-		}
-
-		try {
-			// Convert AudioEvent to AudioCommand for storage
-			const command = event as unknown as AudioCommand
-			await this.#storage.addEvent(command)
-		} catch (error) {
-			console.error("Error saving event to storage:", error)
+	private retain(event: AudioEvent): void {
+		this.#events.push(event)
+		this.#quantity++
+		this.#duration = Math.max(this.#duration, event.startAt)
+		if (this.#storage) {
+			this.#pending.push(event)
+			this.#metadataDirty = true
 		}
 	}
 
-	/**
-	 * Update and save session metadata
-	 */
-	private async updateMetadata(): Promise<void> {
-		if (!this.#storage) {
-			console.warn("Storage not initialized")
-			return
+	private scheduleSave(): void {
+		if (this.#pending.length) {
+			this.#saveTimer ??= setTimeout(() => {
+				void this.flush().catch((error) => console.error("Could not save recording", error))
+			}, 100)
 		}
+	}
 
-		try {
+	/** Submit buffered events now and wait for durable storage, including metadata. */
+	flush(): Promise<void> {
+		clearTimeout(this.#saveTimer)
+		this.#saveTimer = undefined
+		const requestedGeneration = this.#generation
+		const save = this.#saving.then(async () => {
+			// Capture the pending batch here, after earlier writes/retries and clears.
+			if (requestedGeneration !== this.#generation || !this.#storage) {
+				return
+			}
+			const storage = this.#storage
+			const events = this.#pending
+			this.#pending = []
+			const through = this.#quantity
 			const metadata: SessionMetadata = {
 				name: this.#name,
 				duration: this.duration,
-				createdAt: Date.now(),
+				createdAt: this.#createdAt,
 				updatedAt: Date.now()
 			}
-			await this.#storage.saveMetadata(metadata)
-		} catch (error) {
-			console.error("Error updating metadata:", error)
+			let appended = false
+			try {
+				if (events.length) {
+					if (!(await storage.addEventBatch(events))) {
+						throw new Error("Could not save recording events")
+					}
+					appended = true
+				}
+				if (events.length || this.#metadataDirty) {
+					if (!(await storage.saveMetadata(metadata))) {
+						throw new Error("Could not save recording metadata")
+					}
+				}
+				await storage.flush()
+				if (requestedGeneration === this.#generation) {
+					if (through === this.#quantity) {
+						this.#metadataDirty = false
+					}
+					const remove = Math.min(
+						this.#events.length - this.#memoryLimit,
+						through - this.#archived
+					)
+					if (remove > 0) {
+						this.#events.splice(0, remove)
+						this.#archived += remove
+					}
+				}
+			} catch (error) {
+				if (!appended && events.length && requestedGeneration === this.#generation) {
+					this.#pending = [...events, ...this.#pending]
+				}
+				throw error
+			}
+		})
+		this.#saving = save.catch(() => {})
+		return save
+	}
+
+	/** Materialize a stable, complete take only for export or review. */
+	async snapshot(): Promise<AudioEventRecorder> {
+		const generation = this.#generation
+		const quantity = this.#quantity
+		const recent = this.#events.slice()
+		const archived = this.#archived
+		await this.flush()
+		const commands =
+			archived && this.#storage ? (await this.#storage.readAll()).slice(0, quantity) : recent
+		if (generation !== this.#generation) {
+			throw new Error("Recording changed; capture the take again")
 		}
+		if (archived && commands.length !== quantity) {
+			throw new Error("Could not recover the complete recording")
+		}
+		const snapshot = new AudioEventRecorder(this.#name)
+		for (let index = 0; index < commands.length; index++) {
+			const command = commands[index]
+			snapshot.retain(Object.assign(new AudioEvent(command, command.startAt), command))
+			if (index > 0 && index % 1024 === 0) {
+				await new Promise((resolve) => setTimeout(resolve, 0))
+			}
+		}
+		return snapshot
 	}
 
 	/**
 	 * Clear all events and storage
 	 * and reset the recording
 	 */
-	clear() {
+	clear(): Promise<void> {
+		this.#generation++
+		const generation = this.#generation
+		clearTimeout(this.#saveTimer)
+		this.#saveTimer = undefined
+		this.#pending = []
 		this.#events.length = 0
+		this.#quantity = this.#archived = 0
+		this.#metadataDirty = false
+		this.#duration = 0
+		this.#createdAt = Date.now()
 		if (this.#storage) {
-			this.#storage.clear()
+			const storage = this.#storage
+			const clearing = this.#saving
+				.then(async () => {
+					if (!(await storage.clear())) {
+						throw new Error("Could not clear recording storage")
+					}
+				})
+				.catch((error) => {
+					if (generation === this.#generation) {
+						this.setStorage(null)
+					}
+					throw error
+				})
+			this.#saving = clearing.catch(() => {})
+			return clearing
 		}
+		return Promise.resolve()
 	}
 
 	/**
@@ -156,6 +252,9 @@ export default class AudioEventRecorder extends EventTarget {
 			const metadata = await this.#storage.readMetadata()
 			if (metadata) {
 				const m = metadata as SessionMetadata
+				this.#createdAt = m.createdAt
+				this.#name = m.name
+				this.#duration = Math.max(this.#duration, m.duration - GAP)
 				if (log) {
 					console.info(`📊 OPFS Session: "${m.name}"`)
 					console.info(`   Duration: ${m.duration.toFixed(2)}s`)
@@ -163,7 +262,15 @@ export default class AudioEventRecorder extends EventTarget {
 				}
 			}
 
-			const commands = await this.#storage.readAll()
+			const saved =
+				Number.isFinite(this.#memoryLimit) && this.#storage.readRecent
+					? await this.#storage.readRecent(this.#memoryLimit)
+					: undefined
+			const commands = saved?.commands ?? (await this.#storage.readAll())
+			if (saved) {
+				this.#archived += saved.count - commands.length
+				this.#quantity += saved.count - commands.length
+			}
 
 			if (commands.length === 0) {
 				if (log) {
@@ -185,20 +292,14 @@ export default class AudioEventRecorder extends EventTarget {
 
 				// Add commands to in-memory events
 				chunk.forEach((command, index) => {
-					const audioCommand: IAudioCommand = createAudioCommand(
-						command.type,
-						command.number,
-						command.startAt,
-						command.from ?? "Storage"
-					)
-
-					const event = new AudioEvent(audioCommand, audioCommand.startAt)
+					const event = Object.assign(new AudioEvent(command, command.startAt), command)
 					this.#events.push(event)
+					this.#quantity++
 					processedCount++
 
 					// extend known duration
 					if (command.startAt > this.#duration) {
-						this.#duration = audioCommand.startAt
+						this.#duration = command.startAt
 					}
 					onProgress(i / l + (index / CHUNK_SIZE) * 0.1)
 				})
@@ -207,6 +308,11 @@ export default class AudioEventRecorder extends EventTarget {
 				if (i + CHUNK_SIZE < commands.length) {
 					await new Promise((resolve) => setTimeout(resolve, 0))
 				}
+			}
+			const remove = this.#events.length - this.#memoryLimit
+			if (remove > 0) {
+				this.#events.splice(0, remove)
+				this.#archived += remove
 			}
 
 			console.info(`✨ Successfully loaded ${processedCount} commands`)

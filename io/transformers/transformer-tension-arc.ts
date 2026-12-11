@@ -1,8 +1,9 @@
+import { ID_TENSION_ARC } from "../transformer-types"
+export { ID_TENSION_ARC } from "../transformer-types"
 import { TonalProgressionTransformer } from "./tonal-progression-transformer"
 import type { ProgressionRoute } from "./progression-performer"
 import type { Settings, Voice } from "./performance-transformer"
 
-export const ID_TENSION_ARC = "Tension-Arc"
 export class TransformerTensionArc extends TonalProgressionTransformer {
 	type = ID_TENSION_ARC
 	category = "Harmony"

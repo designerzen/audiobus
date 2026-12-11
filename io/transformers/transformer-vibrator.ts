@@ -1,3 +1,5 @@
+import { ID_VIBRATOR } from "../transformer-types"
+export { ID_VIBRATOR } from "../transformer-types"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
 import { Transformer } from "./abstract-transformer.ts"
 import * as Commands from "../../commands/commands"
@@ -5,8 +7,6 @@ import * as Commands from "../../commands/commands"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { Timer } from "netronome"
 import type { ITransformer } from "./interface-transformer.ts"
-
-export const ID_VIBRATOR = "Vibrator"
 
 interface Config {
 	lowerNote: number // 1-128, lower bound of note range

@@ -1,3 +1,5 @@
+import { ID_ORNAMENTER } from "../transformer-types"
+export { ID_ORNAMENTER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -5,7 +7,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 
-export const ID_ORNAMENTER = "Ornamenter"
 export class TransformerOrnamenter extends PerformanceTransformer {
 	type = ID_ORNAMENTER
 	category = "Pattern"

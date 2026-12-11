@@ -1,3 +1,5 @@
+import { ID_NOTE_REPEATER } from "../transformer-types"
+export { ID_NOTE_REPEATER } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { Transformer } from "./abstract-transformer.ts"
 import AudioCommand from "../../commands/audio-command.ts"
@@ -6,8 +8,6 @@ import type { Timer } from "netronome"
 import type { ITransformer } from "./interface-transformer.ts"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
 import { createAudioCommand } from "../../commands/audio-command-factory.ts"
-
-export const ID_NOTE_REPEATER = "Note-Repeater"
 
 interface Config {
 	repeats: number // how many times to repeat (1 = no repeat, 2 = one repeat, etc.)

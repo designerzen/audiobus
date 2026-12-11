@@ -26,17 +26,81 @@ function sendNote(output: IAudioOutput, command: IAudioCommand): unknown {
 	}
 	return output.noteOff(command.number)
 }
-const pending = new WeakMap<IAudioOutput, Promise<void>>()
+export const MAX_OUTPUT_PENDING = 4096
+interface OutputQueue {
+	entries: Array<{ action: () => unknown; complete: () => void }>
+	head: number
+	running: boolean
+	faulted: boolean
+	idle: Promise<void>
+	finish?: () => void
+}
+const pending = new WeakMap<IAudioOutput, OutputQueue>()
 function enqueue(output: IAudioOutput, action: () => unknown): Promise<void> {
-	const next = (pending.get(output) ?? Promise.resolve())
-		.then(async () => {
-			await action()
-		})
-		.catch((error) => {
-			console.error("Output command failed", error)
-		})
-	pending.set(output, next)
-	return next
+	let queue = pending.get(output)
+	if (!queue) {
+		queue = { entries: [], head: 0, running: false, faulted: false, idle: Promise.resolve() }
+		pending.set(output, queue)
+	}
+	const stream = queue
+	if (stream.faulted) {
+		return Promise.resolve()
+	}
+	if (stream.entries.length - stream.head >= MAX_OUTPUT_PENDING) {
+		// A stalled device cannot retain an unbounded live performance. Stop its
+		// queued stream and release it after its outstanding operation completes.
+		stream.faulted = true
+		for (let i = stream.head; i < stream.entries.length; i++) {
+			stream.entries[i].complete()
+		}
+		stream.entries = [{ action: () => output.allNotesOff(), complete: () => {} }]
+		stream.head = 0
+		owners.delete(output)
+		noteCommands.delete(output)
+		console.error(
+			"Output queue overflow; pending commands cancelled and notes released",
+			output.name
+		)
+		return Promise.resolve()
+	}
+	const done = new Promise<void>((complete) => stream.entries.push({ action, complete }))
+	if (stream.running) {
+		return done
+	}
+	stream.running = true
+	stream.idle = new Promise((resolve) => {
+		stream.finish = resolve
+	})
+	const drain = () => {
+		while (stream.head < stream.entries.length) {
+			const entry = stream.entries[stream.head++]
+			try {
+				const result = entry.action() as PromiseLike<unknown> | undefined
+				if (result && typeof result.then === "function") {
+					// Compact before yielding so completed commands retain no closures.
+					stream.entries = stream.entries.slice(stream.head)
+					stream.head = 0
+					void Promise.resolve(result)
+						.catch((error) => console.error("Output command failed", error))
+						.then(() => {
+							entry.complete()
+							drain()
+						})
+					return
+				}
+			} catch (error) {
+				console.error("Output command failed", error)
+			}
+			entry.complete()
+		}
+		stream.entries = []
+		stream.head = 0
+		stream.running = stream.faulted = false
+		stream.finish?.()
+		stream.finish = undefined
+	}
+	drain()
+	return done
 }
 
 export default class OutputManager extends EventTarget implements IAudioOutput {
@@ -95,6 +159,18 @@ export default class OutputManager extends EventTarget implements IAudioOutput {
 
 	get outputs(): IAudioOutput[] {
 		return this.#outputs
+	}
+
+	/** Includes the operation in flight, so diagnostics expose downstream backpressure. */
+	get pendingCount(): number {
+		let count = 0
+		for (const output of this.#outputs) {
+			const queue = pending.get(output)
+			if (queue) {
+				count += queue.entries.length - queue.head + Number(queue.running)
+			}
+		}
+		return count
 	}
 
 	get name(): string {
@@ -224,6 +300,7 @@ export default class OutputManager extends EventTarget implements IAudioOutput {
 	): Promise<IAudioCommand> {
 		if (
 			!this.#outputs.includes(output) ||
+			pending.get(output)?.faulted ||
 			!this.isEnabled(output) ||
 			!acceptsOutputChannel(output, command)
 		) {
@@ -321,7 +398,7 @@ export default class OutputManager extends EventTarget implements IAudioOutput {
 	}
 
 	static async settled(output: IAudioOutput): Promise<void> {
-		await pending.get(output)
+		await pending.get(output)?.idle
 	}
 
 	/**

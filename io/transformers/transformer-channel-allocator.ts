@@ -1,3 +1,5 @@
+import { ID_CHANNEL_ALLOCATOR } from "../transformer-types"
+export { ID_CHANNEL_ALLOCATOR } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -8,7 +10,6 @@ import {
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { routeChannelMessage } from "./channel-routing.ts"
 
-export const ID_CHANNEL_ALLOCATOR = "Channel-Allocator"
 export class TransformerChannelAllocator extends PerformanceTransformer {
 	type = ID_CHANNEL_ALLOCATOR
 	category = "Routing"

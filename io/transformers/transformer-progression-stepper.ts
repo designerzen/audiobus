@@ -1,3 +1,5 @@
+import { ID_PROGRESSION_STEPPER } from "../transformer-types"
+export { ID_PROGRESSION_STEPPER } from "../transformer-types"
 import { TonalProgressionTransformer } from "./tonal-progression-transformer"
 import { type ProgressionRoute } from "./progression-performer"
 import { routeKey, numbers, type Settings, type Voice } from "./performance-transformer"
@@ -5,7 +7,6 @@ import { parseTheoryProgression } from "../../tuning/classical-progressions"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
 import { CONTROL_CHANGE } from "../../commands/commands"
 
-export const ID_PROGRESSION_STEPPER = "Progression-Stepper"
 export class TransformerProgressionStepper extends TonalProgressionTransformer {
 	type = ID_PROGRESSION_STEPPER
 	category = "Harmony"

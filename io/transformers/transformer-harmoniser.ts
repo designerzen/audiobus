@@ -1,3 +1,5 @@
+import { ID_HARMONISER } from "../transformer-types"
+export { ID_HARMONISER } from "../transformer-types"
 import { Transformer, type TransformerConfig } from "./abstract-transformer.ts"
 import { TRANSFORMER_CATEGORY_TUNING } from "./transformer-categories.ts"
 import type { Timer } from "netronome"
@@ -19,7 +21,6 @@ import {
 	BLUES_SCALE_INTERVALS
 } from "../../tuning/intervals"
 
-export const ID_HARMONISER = "Harmoniser"
 const NOTE_NAMES = [
 	"C",
 	"C♯ / D♭",

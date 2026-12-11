@@ -1,3 +1,5 @@
+import { ID_STRUMMER } from "../transformer-types"
+export { ID_STRUMMER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	routeKey,
@@ -6,7 +8,6 @@ import {
 } from "./performance-transformer.ts"
 import { spreadOctaves } from "./chord-loop-transformer.ts"
 
-export const ID_STRUMMER = "Strummer"
 export class TransformerStrummer extends PerformanceTransformer {
 	type = ID_STRUMMER
 	category = "Timing"

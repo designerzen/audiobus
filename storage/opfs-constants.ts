@@ -4,6 +4,10 @@
 
 export const OPFS_MESSAGE_TYPE_INIT = "init"
 export const OPFS_MESSAGE_TYPE_APPEND = "append"
+export const OPFS_MESSAGE_TYPE_APPEND_BATCH = "append_batch"
+export const OPFS_MESSAGE_TYPE_FLUSH = "flush"
+export const OPFS_MESSAGE_TYPE_METADATA = "metadata"
+export const OPFS_MESSAGE_TYPE_SAVE_METADATA = "saveMetadata"
 export const OPFS_MESSAGE_TYPE_READ = "read"
 export const OPFS_MESSAGE_TYPE_CLEAR = "clear"
 export const OPFS_MESSAGE_TYPE_DELETE = "delete"

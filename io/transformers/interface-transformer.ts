@@ -15,6 +15,8 @@ export interface ITransformer extends ComponentUi {
 	setMusicalBeat?(beat: number): void
 	setHarmony?(state: import("../harmony").HarmonicState): void
 	readonly handlesMidiControls?: boolean
+	/** False only for stages that never modify their input commands or array. */
+	readonly mutatesCommands?: boolean
 	reset(): void
 	destroy(): void
 	exportConfig(): string

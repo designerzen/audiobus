@@ -1,3 +1,5 @@
+import { ID_VOICE_LEADER } from "../transformer-types"
+export { ID_VOICE_LEADER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -8,7 +10,6 @@ import {
 import { classicalVoicing } from "../../tuning/classical-voice-leading"
 import { DEFAULT_HARMONY, type HarmonicState } from "../harmony"
 
-export const ID_VOICE_LEADER = "Voice-Leader"
 /** Score inversions in voice order, then map the chosen octaves back to each input pitch. */
 export function leadVoices(
 	notes: number[],

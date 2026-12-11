@@ -1,3 +1,5 @@
+import { ID_NOTE_SHORTENER } from "../transformer-types"
+export { ID_NOTE_SHORTENER } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { Transformer } from "./abstract-transformer.ts"
 import "../../commands/audio-command.ts"
@@ -6,8 +8,6 @@ import type { Timer } from "netronome"
 import type { ITransformer } from "./interface-transformer.ts"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
 import { createAudioCommand } from "../../commands/audio-command-factory.ts"
-
-export const ID_NOTE_SHORTENER = "Note-Shortener"
 
 interface Config {
 	duration: string // Note division: '1/4', '1/8', '1/16', '1/32', or 'triplet'
@@ -24,6 +24,7 @@ const DEFAULT_OPTIONS: Config = {
  * The delay is configurable based on beat speed (e.g., 1/16, 1/8, etc.).
  */
 export class TransformerNoteShortener extends Transformer<Config> implements ITransformer {
+	readonly mutatesCommands = false
 	type = ID_NOTE_SHORTENER
 	category = TRANSFORMER_CATEGORY_TIMING
 
@@ -92,14 +93,6 @@ export class TransformerNoteShortener extends Transformer<Config> implements ITr
 		const bpm = timer?.BPM || 120
 		const durationMs = this.calculateDurationMs(this.config.duration, bpm)
 
-		console.log("[NOTE_SHORTENER] Transform called", {
-			enabled: this.config.enabled,
-			commandCount: commands.length,
-			duration: this.config.duration,
-			bpm,
-			durationMs
-		})
-
 		if (!this.config.enabled || commands.length === 0) {
 			return commands
 		}
@@ -125,15 +118,6 @@ export class TransformerNoteShortener extends Transformer<Config> implements ITr
 				noteOffCmd.channel = command.channel
 				noteOffCmd.from = command.from
 				noteOffCmd.velocity = command.velocity || 100
-
-				console.log("[NOTE_SHORTENER] Creating scheduled NOTE_OFF", {
-					noteNumber: command.number,
-					noteOnTime,
-					durationMs,
-					durationSeconds,
-					noteOffStartAt: noteOffCmd.startAt,
-					delay: noteOffCmd.startAt - noteOnTime
-				})
 
 				shortened.push(noteOffCmd)
 

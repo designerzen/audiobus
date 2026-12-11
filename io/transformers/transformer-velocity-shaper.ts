@@ -1,3 +1,5 @@
+import { ID_VELOCITY_SHAPER } from "../transformer-types"
+export { ID_VELOCITY_SHAPER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	clamp,
@@ -6,7 +8,6 @@ import {
 	type Voice
 } from "./performance-transformer.ts"
 
-export const ID_VELOCITY_SHAPER = "Velocity-Shaper"
 export class TransformerVelocityShaper extends PerformanceTransformer {
 	type = ID_VELOCITY_SHAPER
 	category = "Variation"

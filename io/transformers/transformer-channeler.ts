@@ -1,10 +1,10 @@
+import { ID_CHANNELER } from "../transformer-types"
+export { ID_CHANNELER } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { Timer } from "netronome"
 import type { ITransformer } from "./interface-transformer.ts"
 import { Transformer } from "./abstract-transformer.ts"
 import { TRANSFORMER_CATEGORY_TUNING } from "./transformer-categories.ts"
-
-export const ID_CHANNELER = "Channeler"
 
 export class TransformerChanneler extends Transformer<{}> implements ITransformer {
 	type = ID_CHANNELER

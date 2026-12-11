@@ -1,5 +1,5 @@
 import { NOTE_ON, NOTE_OFF } from "../commands/commands.ts"
-import { EVENT_RESIZE } from "../events/event-constants.ts"
+import { EVENT_RESIZE, EVENT_VISIBILITY_CHANGE } from "../events/event-constants.ts"
 import { NoteTimeline } from "./note-timeline"
 
 const timeline = new NoteTimeline()
@@ -10,6 +10,13 @@ let offset = 0
 let scale = 100
 let topNote = 84
 let follow = true
+let visible = true
+let frame = 0
+function scheduleRender() {
+	if (canvas && visible && !frame) {
+		frame = requestAnimationFrame(render)
+	}
+}
 /** Cut in and end point, in seconds on the timeline, which trim the saved recording. */
 let cutIn: number | undefined
 let cutOut: number | undefined
@@ -31,6 +38,10 @@ const now = () =>
 const width = () => Math.max(1, canvas.width - gutter)
 
 function render() {
+	frame = 0
+	if (!visible) {
+		return
+	}
 	const time = now()
 	if (follow) {
 		offset = Math.max(0, time - (width() / scale) * 0.9)
@@ -84,7 +95,7 @@ function render() {
 		context.fillStyle = palette.label
 		context.fillText("Play notes to build a timeline", gutter + 16, ruler + 30)
 	}
-	requestAnimationFrame(render)
+	scheduleRender()
 }
 
 /** Dims what the cuts leave out and marks each cut on the ruler. */
@@ -121,6 +132,16 @@ function postCuts() {
 }
 
 globalThis.onmessage = ({ data }) => {
+	if (data.type === EVENT_VISIBILITY_CHANGE) {
+		visible = data.visible
+		if (!visible) {
+			cancelAnimationFrame(frame)
+			frame = 0
+		} else {
+			scheduleRender()
+		}
+		return
+	}
 	if (data.palette) {
 		Object.assign(palette, data.palette)
 		return
@@ -128,7 +149,7 @@ globalThis.onmessage = ({ data }) => {
 	if (data.canvas) {
 		canvas = data.canvas
 		context = canvas.getContext("2d")!
-		requestAnimationFrame(render)
+		scheduleRender()
 		return
 	}
 	const time =

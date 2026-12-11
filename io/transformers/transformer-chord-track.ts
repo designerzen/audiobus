@@ -1,3 +1,5 @@
+import { ID_CHORD_TRACK } from "../transformer-types"
+export { ID_CHORD_TRACK } from "../transformer-types"
 import { devicePanel } from "../device-controls"
 import {
 	PerformanceTransformer,
@@ -46,7 +48,6 @@ function whiteKeyStep(midiNote: number): number | undefined {
 	return octave * 7 + index
 }
 
-export const ID_CHORD_TRACK = "Shared-Chord-Track"
 export class TransformerChordTrack extends PerformanceTransformer {
 	type = ID_CHORD_TRACK
 	category = "Harmony"

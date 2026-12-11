@@ -6,6 +6,7 @@ import { Transformer } from "./abstract-transformer.ts"
 export const ID_IDENTITY = "identity"
 
 export class IdentityTransformer extends Transformer<{}> implements ITransformer {
+	readonly handlesMidiControls = true
 	type = ID_IDENTITY
 
 	get name(): string {

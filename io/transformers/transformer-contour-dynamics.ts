@@ -1,3 +1,5 @@
+import { ID_CONTOUR_DYNAMICS } from "../transformer-types"
+export { ID_CONTOUR_DYNAMICS } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -5,8 +7,6 @@ import {
 	type Settings,
 	type Voice
 } from "./performance-transformer"
-
-export const ID_CONTOUR_DYNAMICS = "Contour-Dynamics"
 
 export class TransformerContourDynamics extends PerformanceTransformer {
 	type = ID_CONTOUR_DYNAMICS

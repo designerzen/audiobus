@@ -1,3 +1,5 @@
+import { ID_TRANSPOSER } from "../transformer-types"
+export { ID_TRANSPOSER } from "../transformer-types"
 /**
  * Forces by transposition the entered note into
  * the specified key and scale by finding the nearest note
@@ -7,8 +9,6 @@ import type { ITransformer } from "./interface-transformer.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { Timer } from "netronome"
 import { TRANSFORMER_CATEGORY_TUNING } from "./transformer-categories.ts"
-
-export const ID_TRANSPOSER = "Transposer"
 
 interface Config extends TransformerConfig {
 	distance: number
@@ -20,6 +20,7 @@ const DEFAULT_OPTIONS: Config = {
 }
 
 export class TransformerTransposer extends Transformer<Config> implements ITransformer {
+	readonly mutatesCommands = false
 	type = ID_TRANSPOSER
 	category = TRANSFORMER_CATEGORY_TUNING
 
@@ -81,12 +82,9 @@ export class TransformerTransposer extends Transformer<Config> implements ITrans
 		}
 
 		// Quantise each command's note to the closest scale note
-		return commands.map((command) => {
-			command.number = Math.max(
-				0,
-				Math.min(127, command.number + Number(this.config.distance))
-			)
-			return command
-		})
+		return commands.map((command) => ({
+			...command,
+			number: Math.max(0, Math.min(127, command.number + Number(this.config.distance)))
+		}))
 	}
 }

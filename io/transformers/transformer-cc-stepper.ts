@@ -1,3 +1,5 @@
+import { ID_CC_STEPPER } from "../transformer-types"
+export { ID_CC_STEPPER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -11,7 +13,6 @@ import {
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import { CONTROL_CHANGE } from "../../commands/commands"
 
-export const ID_CC_STEPPER = "CC-Stepper"
 interface PendingCC {
 	command: IAudioCommand
 	route: string

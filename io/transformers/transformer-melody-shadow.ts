@@ -1,3 +1,5 @@
+import { ID_MELODY_SHADOW } from "../transformer-types"
+export { ID_MELODY_SHADOW } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	numbers,
@@ -6,8 +8,6 @@ import {
 	type Voice
 } from "./performance-transformer"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
-
-export const ID_MELODY_SHADOW = "Melody-Shadow"
 
 export class TransformerMelodyShadow extends PerformanceTransformer {
 	type = ID_MELODY_SHADOW

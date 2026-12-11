@@ -1,3 +1,5 @@
+import { ID_RELEASE_TRIGGER } from "../transformer-types"
+export { ID_RELEASE_TRIGGER } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	beatSeconds,
@@ -8,7 +10,6 @@ import {
 } from "./performance-transformer.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 
-export const ID_RELEASE_TRIGGER = "Release-Trigger"
 export class TransformerReleaseTrigger extends PerformanceTransformer {
 	type = ID_RELEASE_TRIGGER
 	category = "Duration"

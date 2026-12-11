@@ -16,6 +16,12 @@ export function applyTransformer(
 	if (transformer.handlesMidiControls) {
 		return transformer.transform(commands, timer)
 	}
+	if (
+		transformer.mutatesCommands === false &&
+		commands.every((command) => command.type === NOTE_ON || command.type === NOTE_OFF)
+	) {
+		return transformer.transform(commands, timer)
+	}
 	// Legacy pitch effects interpret every command as a note. Keep controller and
 	// system messages out of those effects, including CCs generated upstream.
 	const result: IAudioCommand[] = []
@@ -24,7 +30,7 @@ export function applyTransformer(
 		if (command.type === NOTE_ON || command.type === NOTE_OFF) {
 			// Some legacy effects mutate their inputs. Upstream effects retain
 			// these commands to match releases, so give legacy stages their own copy.
-			notes.push(cloneAudioCommand(command))
+			notes.push(transformer.mutatesCommands === false ? command : cloneAudioCommand(command))
 		} else {
 			if (notes.length) {
 				result.push(...transformer.transform(notes, timer))
@@ -45,16 +51,23 @@ export function advanceTransformers(
 	timer: Timer,
 	trace?: TransformerTrace
 ): IAudioCommand[] {
-	return transformers.reduce<IAudioCommand[]>((commands, transformer) => {
-		const output = [
-			...applyTransformer(transformer, commands, timer),
-			...(transformer.tick?.(now, timer) ?? [])
-		]
+	let commands: IAudioCommand[] = []
+	for (const transformer of transformers) {
+		const transformed = commands.length
+			? applyTransformer(transformer, commands, timer)
+			: commands
+		const timed = transformer.tick?.(now, timer)
+		const output = timed?.length
+			? transformed.length
+				? transformed.concat(timed)
+				: timed
+			: transformed
 		if (commands.length || output.length) {
 			trace?.(transformer, commands.length, output.length)
 		}
-		return output
-	}, [])
+		commands = output
+	}
+	return commands
 }
 
 export function transformMidiControls(

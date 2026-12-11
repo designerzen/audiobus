@@ -1,3 +1,5 @@
+import { ID_MIDI_FILE_PLAYER } from "../transformer-types"
+export { ID_MIDI_FILE_PLAYER } from "../transformer-types"
 import { notifyControlSchema } from "../component-ui"
 import { TRANSFORMER_CATEGORY_TIMING } from "./transformer-categories.ts"
 import { Transformer } from "./abstract-transformer.ts"
@@ -19,8 +21,6 @@ import {
 import type { Timer } from "netronome"
 import type { ITransformer, FieldConfig } from "./interface-transformer.ts"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
-
-export const ID_MIDI_FILE_PLAYER = "MIDI-File-Player"
 
 interface Config {
 	playbackMode: "file" | "step"

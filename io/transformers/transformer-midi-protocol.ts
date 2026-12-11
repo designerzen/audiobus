@@ -1,3 +1,5 @@
+import { ID_MIDI_PROTOCOL } from "../transformer-types"
+export { ID_MIDI_PROTOCOL } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { Timer } from "netronome"
 import type { ITransformer } from "./interface-transformer.ts"
@@ -17,7 +19,6 @@ import {
 	withUmp
 } from "../../midi/ump-codec.ts"
 
-export const ID_MIDI_PROTOCOL = "MIDI-Protocol"
 export const MIDI2_MESSAGE = "midi2Message"
 const PER_NOTE = [PER_NOTE_PITCH_BEND, PER_NOTE_CONTROLLER]
 // MIDI 2 status nibbles for registered and assignable (non-registered) parameters.

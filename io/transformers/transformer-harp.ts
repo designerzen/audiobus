@@ -1,3 +1,5 @@
+import { ID_HARP } from "../transformer-types"
+export { ID_HARP } from "../transformer-types"
 import {
 	PerformanceTransformer,
 	routeKey,
@@ -6,7 +8,6 @@ import {
 } from "./performance-transformer.ts"
 import { COLLECT_CONTROL, spreadOctaves } from "./chord-loop-transformer.ts"
 
-export const ID_HARP = "Harp"
 export class TransformerHarp extends PerformanceTransformer {
 	type = ID_HARP
 	category = "Timing"

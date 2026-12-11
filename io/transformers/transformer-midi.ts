@@ -1,3 +1,5 @@
+import { ID_MIDI_TRANSFORMER } from "../transformer-types"
+export { ID_MIDI_TRANSFORMER } from "../transformer-types"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
 import {
 	NOTE_ON,
@@ -14,7 +16,6 @@ import {
 import { Transformer, type TransformerConfig } from "./abstract-transformer"
 import type { FieldConfig } from "./interface-transformer"
 
-export const ID_MIDI_TRANSFORMER = "MIDITransformer"
 interface Config extends TransformerConfig {
 	transpose: number
 	notes: number
