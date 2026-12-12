@@ -27,7 +27,13 @@ import {
 } from "./music-tools"
 import { TransformerChordTrack } from "./transformers/transformer-chord-track"
 import { TransformerImprovPartner } from "./transformers/transformer-improv-partner"
-import { EVENT_WORKSPACE_RESTORED } from "../events/event-constants"
+import {
+	EVENT_CONNECTION_CHANGED,
+	EVENT_DEVICES_AWAITING_PERMISSION,
+	EVENT_WORKSPACE_RESTORED
+} from "../events/event-constants"
+import { autoStartDevice, isAutoStartable, type AutoStartOutcome } from "./device-autostart"
+import type { MediaPermission } from "./media-permissions"
 import {
 	EVENT_HARMONY_CHANGED,
 	EVENT_HARMONY_SETTINGS_CHANGED,
@@ -89,10 +95,70 @@ export interface IOChainManagerOptions {
 	 * Attempt to auto-connect hardware inputs
 	 */
 	autoConnect?: boolean
+	/**
+	 * Start devices with a Start / Stop control as they are restored or added, unless the
+	 * browser would need to ask first (default true). Devices the person stopped stay stopped.
+	 */
+	autoStart?: boolean
 	externalDevices?: Record<string, object>
 }
 
+/** A device left stopped because starting it would prompt for the microphone or camera */
+export interface DeviceAwaitingPermission {
+	id: string
+	device: any
+	direction: "input" | "output"
+	permissions: readonly MediaPermission[]
+}
+
 type Direction = "input" | "output"
+
+/** Heavy engines (SuperSonic, Yoshimi) all booting at once stalls the page, so a few at a time. */
+const AUTO_START_CONCURRENCY = 2
+/** A start that takes this long is reported as failed; it carries on in the background. */
+const AUTO_START_TIMEOUT_MS = 30_000
+
+class Semaphore {
+	#free: number
+	#waiting: Array<() => void> = []
+	constructor(slots: number) {
+		this.#free = slots
+	}
+	async run<T>(work: () => Promise<T>): Promise<T> {
+		if (this.#free > 0) {
+			this.#free--
+		} else {
+			await new Promise<void>((resolve) => this.#waiting.push(resolve))
+		}
+		try {
+			return await work()
+		} finally {
+			const next = this.#waiting.shift()
+			if (next) {
+				next()
+			} else {
+				this.#free++
+			}
+		}
+	}
+}
+
+/** What a workspace export includes beyond the instruments, chains and routes. */
+export interface ExportWorkspaceOptions {
+	/**
+	 * Include which devices are stopped (default true). Running state belongs to this
+	 * machine, so shared rooms export and compare without it.
+	 */
+	runState?: boolean
+}
+
+export interface RestoreWorkspaceOptions {
+	/**
+	 * Ignore the saved stopped lists and keep this machine's own: devices that are stopped
+	 * here stay stopped, and the rest start. Used when a shared room sends a workspace.
+	 */
+	keepRunState?: boolean
+}
 
 /** Transformer settings that stay with each chain's copy of a global transformer. */
 const LOCAL_TRANSFORMER_SETTINGS = new Set(["type", "midiControlId", "available", "enabled"])
@@ -133,6 +199,18 @@ export class IOChainManager extends EventTarget {
 	/** Devices removed from every chain while an audition still used them */
 	#auditionHeld = new Map<string, any>()
 	#restoring = false
+	/**
+	 * Devices seen running at some point. One of these that is stopped now was stopped by
+	 * the person, and is saved as stopped; a device that never ran (still starting, failed,
+	 * or waiting on a gesture or permission) is not, so it is tried again next time.
+	 */
+	#ranOnce = new WeakSet<object>()
+	/** Devices a restored workspace remembered as stopped, which have not run since */
+	#restoredStopped = new WeakSet<object>()
+	#watched = new WeakSet<object>()
+	#awaitingPermission = new Map<object, readonly MediaPermission[]>()
+	#startSlots = new Semaphore(AUTO_START_CONCURRENCY)
+	#autoStarting: Promise<void> = Promise.resolve()
 	#configurationTimer?: ReturnType<typeof setTimeout>
 	restoreWarnings: string[] = []
 	#transportQueue: Promise<void> = Promise.resolve()
@@ -420,12 +498,17 @@ export class IOChainManager extends EventTarget {
 		const removed = [...this.#devices].filter(
 			([id, entry]) => next.get(id)?.device !== entry.device
 		)
+		const added = [...next]
+			.filter(([id, entry]) => this.#devices.get(id)?.device !== entry.device)
+			.map(([id, entry]) => ({ id, device: entry.device }))
 		this.#devices = next
 		for (const id of this.#globalDevices) {
 			if (!next.get(id)?.chains.size) {
 				this.#globalDevices.delete(id)
 			}
 		}
+		this.observeRunState()
+		this.autoStart(added)
 		removed.forEach(([id, entry]) => {
 			void this.disposeDevice(id, entry.device)
 		})
@@ -500,6 +583,147 @@ export class IOChainManager extends EventTarget {
 		}
 		this.#timedInputs.clear()
 		this.#inputTransportRunning = false
+	}
+
+	/**
+	 * Start devices as if their Start button had been pressed, in the background so a slow
+	 * or unreachable device never holds up loading, a couple at a time. Failures are logged
+	 * and leave the device stopped; `stopped` ids (a remembered, deliberate Stop) are left alone.
+	 */
+	private autoStart(
+		devices: Array<{ id: string; device: any }>,
+		stopped: ReadonlySet<string> = new Set()
+	): void {
+		if (this.#options.autoStart === false) {
+			return
+		}
+		const targets = devices.filter(
+			({ device }) => isAutoStartable(device) && !device.isConnected
+		)
+		targets.forEach(({ id, device }) => {
+			if (stopped.has(id)) {
+				this.#restoredStopped.add(device)
+			}
+			this.watchRunState(device)
+		})
+		const starting = targets.filter(({ id }) => !stopped.has(id))
+		if (!starting.length) {
+			return
+		}
+		const pass = Promise.all(
+			starting.map(({ id, device }) =>
+				this.#startSlots.run(async () => {
+					if (this.#devices.get(id)?.device !== device) {
+						return
+					}
+					this.settleAutoStart(
+						await autoStartDevice(device, { timeoutMs: AUTO_START_TIMEOUT_MS })
+					)
+					// Removed or replaced while connect() was pending: do not leave it open.
+					await this.releaseIfDropped(device)
+				})
+			)
+		)
+			.then(() => {
+				if (this.#awaitingPermission.size) {
+					this.dispatchEvent(new Event(EVENT_DEVICES_AWAITING_PERMISSION))
+				}
+			})
+			.catch((error) => console.warn("Starting devices failed", error))
+		this.#autoStarting = Promise.all([this.#autoStarting, pass]).then(() => {})
+	}
+
+	/** A device that is connected now has run: a later Stop is the person's, and is saved. */
+	private watchRunState(device: any): void {
+		this.noteRunning(device)
+		if (!(device instanceof EventTarget) || this.#watched.has(device)) {
+			return
+		}
+		this.#watched.add(device)
+		device.addEventListener(EVENT_CONNECTION_CHANGED, () => this.noteRunning(device))
+	}
+
+	private noteRunning(device: any): void {
+		if (device?.isConnected) {
+			this.#ranOnce.add(device)
+			this.#restoredStopped.delete(device)
+			this.#awaitingPermission.delete(device)
+		}
+	}
+
+	/** Devices without a connection event are noticed whenever the workspace is looked at. */
+	private observeRunState(): void {
+		this.#devices.forEach(({ device }) => {
+			if (isAutoStartable(device)) {
+				this.noteRunning(device)
+			}
+		})
+	}
+
+	private isHeld(device: any): boolean {
+		const audition = this.#audition?.chain
+		return (
+			[...this.#devices.values()].some((entry) => entry.device === device) ||
+			[...this.#auditionHeld.values()].includes(device) ||
+			Object.values(this.#options.externalDevices ?? {}).includes(device) ||
+			Boolean(audition?.inputs.includes(device) || audition?.outputs.includes(device))
+		)
+	}
+
+	private async releaseIfDropped(device: any): Promise<void> {
+		if (this.isHeld(device)) {
+			return
+		}
+		try {
+			await device.disconnect?.()
+		} catch (error) {
+			console.warn("Device cleanup failed", error)
+		}
+	}
+
+	private settleAutoStart({ device, result, permissions }: AutoStartOutcome): void {
+		switch (result) {
+			case "needs-permission":
+				this.#awaitingPermission.set(device, permissions ?? [])
+				break
+			case "already-connected":
+			case "started":
+				this.noteRunning(device)
+				break
+		}
+	}
+
+	/** Settles once every automatic start begun so far has finished (or failed). */
+	whenDevicesStarted(): Promise<void> {
+		return this.#autoStarting
+	}
+
+	/**
+	 * Devices left stopped because starting them would make the browser ask for the
+	 * microphone or camera. Offer an "Allow microphone" button, then call
+	 * `startDevicesAwaitingPermission` from its click. Listen for
+	 * EVENT_DEVICES_AWAITING_PERMISSION to learn when the list is ready.
+	 */
+	devicesAwaitingPermission(): DeviceAwaitingPermission[] {
+		return this.devices.flatMap(({ id, device, direction }) => {
+			const permissions = this.#awaitingPermission.get(device)
+			return permissions && !device.isConnected
+				? [{ id, device, direction, permissions }]
+				: []
+		})
+	}
+
+	/** Start the waiting devices (all, or those needing `permission`); call from a click. */
+	async startDevicesAwaitingPermission(permission?: MediaPermission): Promise<void> {
+		const waiting = this.devicesAwaitingPermission().filter(
+			(entry) => !permission || entry.permissions.includes(permission)
+		)
+		await Promise.all(
+			waiting.map(async ({ device }) => {
+				this.settleAutoStart(await autoStartDevice(device, { userInitiated: true }))
+			})
+		)
+		this.dispatchEvent(new Event(EVENT_DEVICES_AWAITING_PERMISSION))
 	}
 
 	private async disposeDevice(id: string, device: any): Promise<void> {
@@ -985,21 +1209,46 @@ export class IOChainManager extends EventTarget {
 		}
 	}
 
-	exportWorkspace(): string {
-		return "workspace:" + compressToBase64(JSON.stringify(this.exportWorkspaceData()))
+	exportWorkspace(options?: ExportWorkspaceOptions): string {
+		return "workspace:" + compressToBase64(JSON.stringify(this.exportWorkspaceData(options)))
 	}
 
-	exportWorkspaceData() {
+	/**
+	 * Ids of devices the person stopped. A device that never ran (still starting, failed, or
+	 * waiting on the browser) is not one of them, so it is tried again next time.
+	 */
+	stoppedDeviceIds(direction?: Direction): string[] {
+		if (this.#options.autoStart === false) {
+			return []
+		}
+		this.observeRunState()
+		return this.devices
+			.filter(
+				(entry) =>
+					(!direction || entry.direction === direction) &&
+					isAutoStartable(entry.device) &&
+					!entry.device.isConnected &&
+					(this.#ranOnce.has(entry.device) || this.#restoredStopped.has(entry.device))
+			)
+			.map((entry) => entry.id)
+	}
+
+	exportWorkspaceData(options: ExportWorkspaceOptions = {}) {
 		const devices: SavedDevice[] = this.devices.map((entry) => ({
 			id: entry.id,
 			direction: entry.direction,
 			definition: deviceDefinition(entry.device)
 		}))
+		const runState = options.runState !== false
 		return {
 			version: 2,
 			musicTools: parseMusicTools(this.#musicTools),
 			activeChainId: this.activeChainId,
 			devices,
+			...(runState && {
+				stoppedInputs: this.stoppedDeviceIds("input"),
+				stoppedOutputs: this.stoppedDeviceIds("output")
+			}),
 			globalDevices: [...this.#globalDevices].filter((id) => this.#devices.has(id)),
 			chains: this.entries.map(([id, chain]) => ({
 				id,
@@ -1016,9 +1265,10 @@ export class IOChainManager extends EventTarget {
 		}
 	}
 
-	async restoreWorkspace(encoded: string): Promise<void> {
+	async restoreWorkspace(encoded: string, options: RestoreWorkspaceOptions = {}): Promise<void> {
 		let musicTools = defaultMusicTools()
 		let globalDevices: string[] = []
+		let stopped = new Set<string>(options.keepRunState ? this.stoppedDeviceIds() : [])
 		const staged = new Map<string, IOChain>()
 		const devices = new Map<string, any>()
 		const warnings: string[] = []
@@ -1080,6 +1330,14 @@ export class IOChainManager extends EventTarget {
 					throw new Error("Invalid global device reference")
 				}
 				globalDevices = data.globalDevices ?? []
+				// Older workspaces have no stopped lists: everything starts.
+				if (!options.keepRunState) {
+					stopped = new Set(
+						[data.stoppedInputs, data.stoppedOutputs]
+							.flatMap((list) => (Array.isArray(list) ? list : []))
+							.filter((id): id is string => typeof id === "string")
+					)
+				}
 				const chainIds = new Set<string>()
 				for (const config of data.chains) {
 					if (
@@ -1203,6 +1461,10 @@ export class IOChainManager extends EventTarget {
 		this.#restoring = false
 		this.changed()
 		this.dispatchEvent(new Event(EVENT_WORKSPACE_RESTORED))
+		this.autoStart(
+			this.devices.filter((entry) => entry.chains.size > 0),
+			stopped
+		)
 		previousDevices.forEach(([id, entry]) => {
 			if (this.#devices.get(id)?.device !== entry.device) {
 				void this.disposeDevice(id, entry.device)

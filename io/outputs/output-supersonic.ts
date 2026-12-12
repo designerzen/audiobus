@@ -10,6 +10,7 @@ import {
 	EVENT_AUDIOCONTEXT_RESUMED,
 	EVENT_AUDIOCONTEXT_INTERRUPTED
 } from "../../events/event-constants.ts"
+import { resumeAudioOnGesture } from "../resume-audio"
 import { SuperSonic, type SuperSonicEventMap, type SuperSonicMetrics } from "supersonic-scsynth"
 import type { IAudioOutput } from "./output-interface.ts"
 import { midiNoteToFrequency } from "../../conversion/note-to-frequency.ts"
@@ -200,6 +201,8 @@ export default class OutputSuperSonic implements IAudioOutput {
 
 			// Initialize the engine
 			await this.supersonic.init()
+			// Created after awaits, so it may be suspended until the next gesture.
+			resumeAudioOnGesture(this.supersonic.audioContext)
 			await this.supersonic.loadSynthDefs(BUILT_IN_PRESETS.map((preset) => preset.synthdef))
 			if (this.destination) {
 				// SuperSonic closes its context on shutdown, so keep ownership

@@ -272,3 +272,44 @@ export function gadgetInput(text: string) {
 	const host = make("ag-input", make("ui-field", labelSlot, make("ui-input", control)))
 	return { host, control }
 }
+/** An accessible-gadgets multi-line field; the native textarea stays the model for `value`. */
+export function gadgetTextarea(text: string, rows = 8) {
+	if (typeof HTMLElement.prototype.attachInternals === "function") {
+		void import("accessible-gadgets/src/components/textarea")
+	}
+	const control = document.createElement("textarea")
+	control.setAttribute("aria-label", text)
+	control.rows = rows
+	const inner = document.createElement("ui-textarea")
+	inner.append(control)
+	const host = document.createElement("ag-textarea")
+	host.append(inner)
+	return { host, control }
+}
+
+/** An accessible-gadgets file picker whose button opens the chooser and reports the chosen files. */
+export function gadgetFile(text: string, accept: string, change: (files: readonly File[]) => void) {
+	if (typeof HTMLElement.prototype.attachInternals === "function") {
+		void import("accessible-gadgets/src/components/file")
+	}
+	const host = document.createElement("ag-file")
+	const control = document.createElement("ui-file-input") as HTMLElement & {
+		value: readonly File[]
+	}
+	control.setAttribute("accept", accept)
+	control.setAttribute("aria-label", text)
+	const trigger = document.createElement("ui-file-input-trigger")
+	const label = document.createElement("button")
+	label.type = "button"
+	label.textContent = text
+	trigger.append(label)
+	control.append(trigger)
+	host.append(control)
+	control.addEventListener(EVENT_VALUE_CHANGE, (event) => {
+		const files = (event as CustomEvent<{ value: readonly File[] }>).detail?.value
+		if (files?.length) {
+			change(files)
+		}
+	})
+	return { host, control }
+}
