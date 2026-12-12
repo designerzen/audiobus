@@ -40,43 +40,79 @@ let failedType: string | undefined
 let operations: Promise<void> = Promise.resolve()
 const METADATA_MARKER = new TextEncoder().encode("METADATA")
 
-async function readBytes(): Promise<Uint8Array> {
-	if (syncFile) {
-		const bytes = new Uint8Array(syncFile.getSize())
-		let offset = 0
-		while (offset < bytes.length) {
-			const read = syncFile.read(bytes.subarray(offset), { at: offset })
-			if (!read) {
-				throw new Error("Could not read recording")
-			}
-			offset += read
-		}
-		return bytes
-	}
+/** Read only the requested range. The worker serializes operations against this snapshot. */
+async function recordingReader() {
 	if (!fileHandle) {
 		throw new Error("Storage not initialized")
 	}
-	return new Uint8Array(await (await fileHandle.getFile()).arrayBuffer())
+	const handle = syncFile
+	const file = handle ? undefined : await fileHandle.getFile()
+	const size = handle ? handle.getSize() : file!.size
+	const read = async (start: number, length: number) => {
+		if (!handle) {
+			return new Uint8Array(await file!.slice(start, start + length).arrayBuffer())
+		}
+		const bytes = new Uint8Array(length)
+		let offset = 0
+		while (offset < length) {
+			const n = handle.read(bytes.subarray(offset), { at: start + offset })
+			if (!n) {
+				throw new Error("Could not read recording")
+			}
+			offset += n
+		}
+		return bytes
+	}
+	const header = METADATA_MARKER.length + 4
+	if (size >= header) {
+		const prefix = await read(0, header)
+		if (METADATA_MARKER.every((value, i) => prefix[i] === value)) {
+			const length = new DataView(prefix.buffer).getUint32(METADATA_MARKER.length, true)
+			if (length <= size - header) {
+				const value = JSON.parse(new TextDecoder().decode(await read(header, length)))
+				return { read, size, start: header + length, value }
+			}
+		}
+	}
+	return { read, size, start: 0, value: null }
 }
 
-function record(buffer: Uint8Array, offset: number) {
-	if (offset + 4 > buffer.length) {
-		return undefined
+async function readRecording(limit: number) {
+	const { read, size, start, value } = await recordingReader()
+	// Scan length prefixes in windows. Only copy payloads for the requested tail.
+	const offsets: number[] = []
+	let count = 0
+	let offset = start
+	let windowStart = 0
+	let view = new DataView(new ArrayBuffer(0))
+	while (offset + 4 <= size) {
+		if (offset + 4 > windowStart + view.byteLength) {
+			windowStart = offset
+			const bytes = await read(
+				offset,
+				limit === Infinity ? size - offset : Math.min(256 * 1024, size - offset)
+			)
+			view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+		}
+		const end = offset + 4 + view.getUint32(offset - windowStart, true)
+		if (end > size) {
+			break
+		}
+		offsets[count % limit] = offset
+		count++
+		offset = end
 	}
-	const length = new DataView(buffer.buffer, buffer.byteOffset + offset, 4).getUint32(0, true)
-	const end = offset + 4 + length
-	return end <= buffer.length ? { data: buffer.slice(offset + 4, end), end } : undefined
-}
-
-function legacyMetadata(buffer: Uint8Array) {
-	if (!METADATA_MARKER.every((value, i) => buffer[i] === value)) {
-		return undefined
+	const first = offsets[count % limit] ?? start
+	const tail =
+		first >= windowStart && offset <= windowStart + view.byteLength
+			? new Uint8Array(view.buffer, view.byteOffset + first - windowStart, offset - first)
+			: await read(first, offset - first)
+	const commands: Uint8Array[] = []
+	for (let i = count - offsets.length; i < count; i++) {
+		const end = i + 1 === count ? offset : offsets[(i + 1) % limit]
+		commands.push(tail.subarray(offsets[i % limit] + 4 - first, end - first))
 	}
-	const entry = record(buffer, METADATA_MARKER.length)
-	if (!entry) {
-		return undefined
-	}
-	return { value: JSON.parse(new TextDecoder().decode(entry.data)), end: entry.end }
+	return { success: true, commands, count, metadata: metadata ?? value }
 }
 
 /** One write per batch, retaining the existing length-prefixed MessagePack format. */
@@ -164,7 +200,7 @@ async function handle({ type, data }: WorkerMessage): Promise<Record<string, unk
 				// Damage to the sidecar must not make the musical events unreadable.
 				metadata = null
 			}
-			failure = undefined
+			failure = failedType = undefined
 			return { success: true }
 		}
 		case OPFS_MESSAGE_TYPE_APPEND:
@@ -175,50 +211,23 @@ async function handle({ type, data }: WorkerMessage): Promise<Record<string, unk
 			await saveMetadata(JSON.parse(data.metadata!))
 			return { success: true }
 		case OPFS_MESSAGE_TYPE_FLUSH:
-			if (failure) {
+			if (failure && failedType !== OPFS_MESSAGE_TYPE_FLUSH) {
 				throw new Error(failure)
 			}
 			syncFile?.flush()
 			return { success: true }
 		case OPFS_MESSAGE_TYPE_METADATA: {
 			if (metadata === null && fileHandle) {
-				const buffer = await readBytes()
-				metadata = legacyMetadata(buffer)?.value ?? null
+				metadata = (await recordingReader()).value
 			}
 			return { success: true, metadata }
 		}
 		case OPFS_MESSAGE_TYPE_READ: {
-			if (!fileHandle) {
-				throw new Error("Storage not initialized")
-			}
-			const buffer = await readBytes()
-			const legacy = legacyMetadata(buffer)
-			let offset = legacy?.end ?? 0
-			const commands: Uint8Array[] = []
 			const limit =
 				typeof data.limit === "number" && Number.isFinite(data.limit)
 					? Math.max(1, Math.floor(data.limit))
 					: Infinity
-			let count = 0
-			while (offset < buffer.length) {
-				const entry = record(buffer, offset)
-				if (!entry) {
-					break
-				}
-				commands[count % limit] = entry.data
-				count++
-				offset = entry.end
-			}
-			const first = count > limit ? count % limit : 0
-			const recent = first
-				? [...commands.slice(first), ...commands.slice(0, first)]
-				: commands
-			return {
-				success: true,
-				commands: recent,
-				count,
-				metadata: metadata ?? legacy?.value ?? null
-			}
+			return readRecording(limit)
 		}
 		case OPFS_MESSAGE_TYPE_CLEAR: {
 			if (!fileHandle) {
@@ -286,7 +295,14 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
 			if (event.data.type === failedType) {
 				failure = failedType = undefined
 			}
-			self.postMessage({ ...result, id: event.data.id })
+			// The views share a single disposable read buffer, independent of the file.
+			const commands = result.commands as Uint8Array[] | undefined
+			self.postMessage(
+				{ ...result, id: event.data.id },
+				{
+					transfer: commands?.length ? [commands[0].buffer] : []
+				}
+			)
 		} catch (error) {
 			const message = String(error)
 			if (
@@ -299,7 +315,7 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
 				].includes(event.data.type)
 			) {
 				failure = message
-				if (event.data.type !== OPFS_MESSAGE_TYPE_FLUSH) {
+				if (event.data.type !== OPFS_MESSAGE_TYPE_FLUSH || !failedType) {
 					failedType = event.data.type
 				}
 			}

@@ -60,7 +60,7 @@ export const hasOPFS = () => {
  * OPFSStorage - Manages real-time persistence of AudioCommands to OPFS
  *
  * Uses a dedicated worker thread to prevent blocking audio processing.
- * Stores commands as newline-delimited JSON for streaming read capability.
+ * Stores length-prefixed MessagePack commands.
  */
 export default class OPFSStorage {
 	private worker: Worker | null = null
@@ -81,11 +81,10 @@ export default class OPFSStorage {
 			return false
 		}
 		try {
-			// this won't work on github pages :(
 			this.worker = new Worker(new URL(OPFS_WORKER, import.meta.url), { type: "module" })
 
 			this.worker.onmessage = (event) => this.handleWorkerMessage(event)
-			this.worker.onerror = (error) => console.error("Worker error:", error)
+			this.worker.onerror = this.worker.onmessageerror = () => this.dispose()
 
 			// Initialize storage in worker
 			const result = await this.sendMessage(OPFS_MESSAGE_TYPE_INIT, { filename })
@@ -180,13 +179,17 @@ export default class OPFSStorage {
 			if (!(result as WorkerResponse).success) {
 				return { commands: [], count: 0 }
 			}
-			const encodedCommands = (result as WorkerResponse).commands as number[][]
+			const encodedCommands = result.commands as (Uint8Array | number[])[]
 			const audioCommands: IAudioCommand[] = []
 			let skipped = 0
 			for (let index = 0; index < encodedCommands.length; index++) {
 				const encoded = encodedCommands[index]
 				try {
-					audioCommands.push(decodeAudioCommand(new Uint8Array(encoded)))
+					audioCommands.push(
+						decodeAudioCommand(
+							encoded instanceof Uint8Array ? encoded : new Uint8Array(encoded)
+						)
+					)
 				} catch {
 					// A damaged record must not discard the rest of the saved session.
 					skipped++
@@ -311,16 +314,25 @@ export default class OPFSStorage {
 	 */
 	dispose(): void {
 		if (this.worker) {
+			this.worker.onerror = this.worker.onmessageerror = null
 			this.worker.terminate()
 			this.worker = null
 			this.isInitialised = false
 		}
+		for (const finish of this.pendingCallbacks.values()) {
+			finish({ success: false, error: "Recording worker stopped" })
+		}
+		this.pendingCallbacks.clear()
 	}
 
 	/**
 	 * Send a message to the worker and wait for response
 	 */
 	private sendMessage(type: string, data: unknown): Promise<WorkerResponse> {
+		const worker = this.worker
+		if (!worker) {
+			return Promise.reject(new Error("Recording worker unavailable"))
+		}
 		return new Promise((resolve, reject) => {
 			const id = `${type}-${this.messageId++}`
 
@@ -334,8 +346,12 @@ export default class OPFSStorage {
 				resolve(result)
 			})
 
-			if (this.worker) {
-				this.worker.postMessage({ type, data, id })
+			try {
+				worker.postMessage({ type, data, id })
+			} catch (error) {
+				clearTimeout(timeout)
+				this.pendingCallbacks.delete(id)
+				reject(error)
 			}
 		})
 	}
