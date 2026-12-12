@@ -114,6 +114,7 @@ export interface DeviceAwaitingPermission {
 type Direction = "input" | "output"
 
 /** Heavy engines (SuperSonic, Yoshimi) all booting at once stalls the page, so a few at a time. */
+const EMPTY_TIMING = Object.freeze({})
 const AUTO_START_CONCURRENCY = 2
 /** A start that takes this long is reported as failed; it carries on in the background. */
 const AUTO_START_TIMEOUT_MS = 30_000
@@ -266,6 +267,10 @@ export class IOChainManager extends EventTarget {
 	}
 	get musicalTiming(): MusicalTiming {
 		return parseMusicalTiming(this.#musicTools.timing ?? {})
+	}
+	// Timing is validated on write. The scheduler only reads it, even at high PPQ.
+	get playbackTiming(): Readonly<MusicalTiming> {
+		return this.#musicTools.timing ?? EMPTY_TIMING
 	}
 	notifyTempoChanged(): void {
 		this.dispatchEvent(new Event(EVENT_TEMPO_CHANGED))
@@ -526,16 +531,23 @@ export class IOChainManager extends EventTarget {
 		this.syncClockOutputs()
 	}
 
+	private timingOutputs(method: "onClockTick" | "recordTimerPerformance") {
+		const outputs = new Set<IAudioOutput>()
+		for (const chain of this.liveChains) {
+			if (!chain.isActive || chain.isDestroyed) {
+				continue
+			}
+			for (const output of chain.outputs) {
+				if (output[method] && chain.outputManager.isEnabled(output)) {
+					outputs.add(output)
+				}
+			}
+		}
+		return outputs
+	}
+
 	private syncClockOutputs(): void {
-		const next = new Set(
-			this.liveChains
-				.filter((chain) => chain.isActive && !chain.isDestroyed)
-				.flatMap((chain) =>
-					chain.outputs.filter(
-						(output) => output.onClockTick && chain.outputManager.isEnabled(output)
-					)
-				)
-		)
+		const next = this.timingOutputs("onClockTick")
 		for (const output of this.#clockOutputs) {
 			if (!next.has(output)) {
 				output.stopClock?.()
@@ -559,16 +571,7 @@ export class IOChainManager extends EventTarget {
 		if (!this.transportRunning) {
 			return
 		}
-		const monitors = new Set(
-			this.liveChains
-				.filter((chain) => chain.isActive && !chain.isDestroyed)
-				.flatMap((chain) =>
-					chain.outputs.filter(
-						(output) =>
-							output.recordTimerPerformance && chain.outputManager.isEnabled(output)
-					)
-				)
-		)
+		const monitors = this.timingOutputs("recordTimerPerformance")
 		for (const output of monitors) {
 			output.recordTimerPerformance!(measurement)
 		}
@@ -1531,16 +1534,17 @@ export class IOChainManager extends EventTarget {
 			return []
 		}
 
-		const inputs = new Set<IAudioInput>(
-			this.liveChains
-				.filter((chain) => chain.isActive)
-				.flatMap((chain) =>
-					chain.inputs.filter(
-						(input) =>
-							(input as IAudioInput).updateTime && chain.inputManager.isEnabled(input)
-					)
-				)
-		)
+		const inputs = new Set<IAudioInput>()
+		for (const chain of this.liveChains) {
+			if (!chain.isActive) {
+				continue
+			}
+			for (const input of chain.inputs) {
+				if (input.updateTime && chain.inputManager.isEnabled(input)) {
+					inputs.add(input)
+				}
+			}
+		}
 		for (const input of this.#timedInputs) {
 			if (!inputs.has(input)) {
 				input.stopClock?.()
@@ -1566,31 +1570,21 @@ export class IOChainManager extends EventTarget {
 			}
 		}
 
-		return this.entries
-			.map(([chainId, chain]) => {
-				// Always process the queue, with or without quantisation
-				const activeCommands: IAudioCommand[] = chain.updateTimeForCommandQueue(
-					now,
-					divisionsElapsed,
-					options
-				)
-
-				// Act upon any command that has now been executed
-				if (activeCommands && activeCommands.length > 0) {
-					const events: AudioEvent[] = IOChain.convertAudioCommandsToAudioEvents(
-						activeCommands,
-						now
-					)
-					for (const event of events) {
-						event.chainId = chainId
-						event.chainName = chain.options.name
-					}
-					void chain.triggerAudioCommandsOnDevice(activeCommands) // send to Outputs!
-					return events
-				}
-				return []
-			})
-			.flat()
+		const captured: AudioEvent[] = []
+		// Keep the snapshot stable if a device changes the chain list during dispatch.
+		for (const [chainId, chain] of this.entries) {
+			const commands = chain.updateTimeForCommandQueue(now, divisionsElapsed, options)
+			if (!commands?.length) {
+				continue
+			}
+			for (const event of IOChain.convertAudioCommandsToAudioEvents(commands, now)) {
+				event.chainId = chainId
+				event.chainName = chain.options.name
+				captured.push(event)
+			}
+			void chain.triggerAudioCommandsOnDevice(commands)
+		}
+		return captured
 	}
 
 	/**
