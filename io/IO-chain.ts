@@ -509,8 +509,8 @@ export default class IOChain extends EventTarget {
 			const advanced = this.#transformerManager.advanceTime(now, this.timer)
 			if (advanced.length) {
 				this.signalActivity("transform", advanced.length)
+				this.addCommands(advanced)
 			}
-			this.addCommands(advanced)
 		}
 		let activeCommands: IAudioCommand[]
 

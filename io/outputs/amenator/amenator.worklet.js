@@ -83,8 +83,12 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 						this.events = this.events.filter((event) => !clash(event))
 					}
 				}
-				this.events.push(data)
-				this.events.sort((a, b) => a.at - b.at)
+				let index = this.events.length
+				while (index && this.events[index - 1].at > data.at) {
+					this.events[index] = this.events[index - 1]
+					index--
+				}
+				this.events[index] = data
 			} else if (data.type === "drag") {
 				this.setDrag(data)
 			} else if (data.type === "stop") {
@@ -308,10 +312,11 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 			return true
 		}
 		const mix = this.mix
+		let consumed = 0
 		for (let frame = 0; frame < output[0].length; frame++) {
 			const now = currentTime + frame / sampleRate
-			while (this.events.length && this.events[0].at <= now) {
-				this.start(this.events.shift())
+			while (consumed < this.events.length && this.events[consumed].at <= now) {
+				this.start(this.events[consumed++])
 			}
 			mix.fill(0)
 			let scratching = Boolean(this.drag)
@@ -356,6 +361,10 @@ class AmenatorProcessor extends AudioWorkletProcessor {
 					this.peak = abs
 				}
 			}
+		}
+		if (consumed) {
+			this.events.copyWithin(0, consumed)
+			this.events.length -= consumed
 		}
 		this.sinceReport += output[0].length
 		if (this.sinceReport >= REPORT_FRAMES) {

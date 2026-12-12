@@ -225,12 +225,28 @@ class RomplerProcessor extends AudioWorkletProcessor {
 		if (!this.alive) {
 			return false
 		}
-		while (this.events.length && this.events[0].time <= currentTime) {
-			this.apply(this.events.shift())
+		let frame = 0
+		while (frame < left.length) {
+			while (this.events.length && this.events[0].time <= currentTime + frame / sampleRate) {
+				this.apply(this.events.shift())
+			}
+			const time = this.events[0]?.time
+			let stop = left.length
+			if (time !== undefined && time <= currentTime + (left.length - 1) / sampleRate) {
+				stop = frame + 1
+				while (stop < left.length && currentTime + stop / sampleRate < time) {
+					stop++
+				}
+			}
+			if (this.voices.length) {
+				this.renderSpan(left, right, frame, stop)
+			}
+			frame = stop
 		}
-		if (!this.voices.length) {
-			return true
-		}
+		return this.alive
+	}
+	renderSpan(left, right, start, stop) {
+		let alive = 0
 		for (const voice of this.voices) {
 			const l = voice.channels[0],
 				r = voice.channels[1] ?? l,
@@ -238,17 +254,20 @@ class RomplerProcessor extends AudioWorkletProcessor {
 				span = voice.loopEnd - voice.loopStart
 			const rate = voice.rate * 2 ** (this.bends[voice.channel] / 12)
 			const gain = voice.gain * this.gains[voice.channel] * SCALE
-			const release = Math.max(0.005, voice.release ?? this.release)
-			const drop = voice.exponential
-				? 0.00001 ** (1 / (release * sampleRate))
-				: 1 / (release * sampleRate)
-			for (let frame = 0; frame < left.length; frame++) {
+			let drop = 0
+			if (voice.releasing) {
+				const release = Math.max(0.005, voice.release ?? this.release)
+				drop = voice.exponential
+					? 0.00001 ** (1 / (release * sampleRate))
+					: 1 / (release * sampleRate)
+			}
+			for (let frame = start; frame < stop; frame++) {
 				if (voice.position >= voice.loopEnd) {
 					if (!looped) {
 						voice.done = true
 						break
 					}
-					voice.position -= span
+					voice.position = voice.loopStart + ((voice.position - voice.loopStart) % span)
 				}
 				const index = voice.position | 0
 				if (voice.releasing) {
@@ -287,9 +306,11 @@ class RomplerProcessor extends AudioWorkletProcessor {
 				right[frame] += (r[index] + (r[next] - r[index]) * fraction) * amount * voice.right
 				voice.position += rate
 			}
+			if (!voice.done) {
+				this.voices[alive++] = voice
+			}
 		}
-		this.voices = this.voices.filter((voice) => !voice.done)
-		return true
+		this.voices.length = alive
 	}
 }
 registerProcessor("harmoneasy-rompler", RomplerProcessor)

@@ -32,6 +32,24 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 							? layers[data.index]?.channels
 							: data.layer.channels
 				}
+				const layer = layers[data.index]
+				if (layer.filter !== "off") {
+					const cutoff = Math.min(sampleRate * 0.45, layer.cutoff)
+					const w = (2 * Math.PI * cutoff) / sampleRate,
+						cos = Math.cos(w),
+						alpha = Math.sin(w) / (2 * layer.resonance),
+						a0 = 1 + alpha
+					const b =
+						layer.filter === "highpass"
+							? [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2]
+							: layer.filter === "bandpass"
+								? [alpha, 0, -alpha]
+								: [(1 - cos) / 2, 1 - cos, (1 - cos) / 2]
+
+					layer.b = b.map((value) => value / a0)
+					layer.a1 = (-2 * cos) / a0
+					layer.a2 = (1 - alpha) / a0
+				}
 				this.keys.set(data.key, layers)
 			} else if (data.type === "panic" || data.type === "detach") {
 				this.voices = this.voices.filter((voice) => voice.part !== data.part)
@@ -44,8 +62,16 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 				this.voices = []
 				this.events = []
 			} else {
-				this.events.push({ ...data, time: Math.max(currentTime, data.time ?? currentTime) })
-				this.events.sort((a, b) => a.time - b.time)
+				const time = Number.isFinite(data.time)
+					? Math.max(currentTime, data.time)
+					: currentTime
+				// Most events arrive in order. Insert late arrivals after equal timestamps.
+				let index = this.events.length
+				while (index && this.events[index - 1].time > time) {
+					this.events[index] = this.events[index - 1]
+					index--
+				}
+				this.events[index] = { ...data, time }
 			}
 		}
 	}
@@ -77,16 +103,22 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 			return
 		}
 		// An explicitly mapped key wins; otherwise transpose the closest loaded key.
-		const keys = [...this.keys.keys()].filter((key) =>
-			this.keys.get(key).some((layer) => layer?.channels?.length)
-		)
-		if (!keys.length) {
+		let distance = Infinity
+		let layers
+		for (const [key, candidates] of this.keys) {
+			const delta = Math.abs(key - event.note)
+			if (delta < distance && candidates.some((layer) => layer?.channels?.length)) {
+				layers = candidates
+				distance = delta
+				if (!delta) {
+					break
+				}
+			}
+		}
+		if (!layers) {
 			return
 		}
-		const key = keys.reduce((best, key) =>
-			Math.abs(key - event.note) < Math.abs(best - event.note) ? key : best
-		)
-		for (const layer of this.keys.get(key)) {
+		for (const layer of layers) {
 			if (!layer?.channels?.length) {
 				continue
 			}
@@ -95,17 +127,6 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 				continue
 			}
 			const length = layer.channels[0].length
-			const cutoff = Math.min(sampleRate * 0.45, layer.cutoff)
-			const w = (2 * Math.PI * cutoff) / sampleRate,
-				cos = Math.cos(w),
-				alpha = Math.sin(w) / (2 * layer.resonance),
-				a0 = 1 + alpha
-			const b =
-				layer.filter === "highpass"
-					? [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2]
-					: layer.filter === "bandpass"
-						? [alpha, 0, -alpha]
-						: [(1 - cos) / 2, 1 - cos, (1 - cos) / 2]
 			const rate =
 				(layer.sampleRate / sampleRate) * 2 ** ((event.note - layer.root + layer.tune) / 12)
 			this.voices.push({
@@ -121,21 +142,23 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 					layer.gain,
 				rate,
 				playbackRate: rate * 2 ** ((this.bends.get(event.part) ?? 0) / 12),
-				b: b.map((value) => value / a0),
-				a1: (-2 * cos) / a0,
-				a2: (1 - alpha) / a0,
-				z: [
-					[0, 0],
-					[0, 0]
-				]
+				z:
+					layer.filter === "off"
+						? null
+						: [
+								[0, 0],
+								[0, 0]
+							]
 			})
 		}
 		// Bounded polyphony, including release tails and all four layers.
-		while (this.voices.filter((voice) => voice.part === event.part).length > 128) {
-			this.voices.splice(
-				this.voices.findIndex((voice) => voice.part === event.part),
-				1
-			)
+		if (this.voices.length > 128) {
+			let count = 0
+			for (let i = this.voices.length - 1; i >= 0; i--) {
+				if (this.voices[i].part === event.part && ++count > 128) {
+					this.voices.splice(i, 1)
+				}
+			}
 		}
 	}
 	process(inputs, outputs) {
@@ -148,37 +171,91 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 			return false
 		}
 		const frames = outputs[0]?.[0]?.length ?? 128
-		for (let frame = 0; frame < frames; frame++) {
-			const now = currentTime + frame / sampleRate
-			while (this.events[0]?.time <= now) {
-				this.apply(this.events.shift())
+		let frame = 0
+		let consumed = 0
+		while (frame < frames) {
+			while (this.events[consumed]?.time <= currentTime + frame / sampleRate) {
+				this.apply(this.events[consumed++])
 			}
-			for (const voice of this.voices) {
-				if (voice.done) {
-					continue
+			const time = this.events[consumed]?.time
+			let stop = frames
+			if (time !== undefined && time <= currentTime + (frames - 1) / sampleRate) {
+				stop = frame + 1
+				while (stop < frames && currentTime + stop / sampleRate < time) {
+					stop++
 				}
-				const l = voice.layer,
-					length = l.channels[0].length,
-					end = l.end * length
-				const loopEnd = l.loopEnd * length,
-					loopStart = l.loopStart * length
+			}
+			if (this.voices.length) {
+				this.renderSpan(outputs, frame, stop)
+			}
+			frame = stop
+		}
+		if (consumed) {
+			this.events.copyWithin(0, consumed)
+			this.events.length -= consumed
+		}
+		return true
+	}
+
+	// Between scheduled events each voice has fixed routing, pitch and loop bounds.
+	renderSpan(outputs, start, stop) {
+		let alive = 0
+		for (const voice of this.voices) {
+			const l = voice.layer,
+				left = l.channels[0],
+				right = l.channels[1] ?? left
+			const length = left.length,
+				end = l.end * length,
+				last = Math.ceil(end) - 1
+			const loopEnd = l.loopEnd * length,
+				loopStart = l.loopStart * length
+			const releaseFrames = Math.max(1, l.release * sampleRate)
+			const outL = outputs[voice.part]?.[0],
+				outR = outputs[voice.part]?.[1]
+			const filtered = l.filter !== "off"
+			const zL = voice.z?.[0],
+				zR = voice.z?.[1]
+			// Aligned, sustained notes need no resampling or envelope calculation.
+			const count = stop - start
+			if (
+				!filtered &&
+				voice.playbackRate === 1 &&
+				Number.isInteger(voice.position) &&
+				voice.released === undefined &&
+				voice.age / sampleRate >= l.attack + l.decay &&
+				voice.position + count <= end &&
+				(!l.loop || voice.position + count <= loopEnd) &&
+				outL &&
+				outR
+			) {
+				voice.level = l.sustain
+				for (let frame = start, i = voice.position; frame < stop; frame++, i++) {
+					const value = left[i] * voice.gain * voice.level
+					outL[frame] += value
+					outR[frame] += right === left ? value : right[i] * voice.gain * voice.level
+				}
+				voice.position += count
+				voice.age += count
+				this.voices[alive++] = voice
+				continue
+			}
+			for (let frame = start; frame < stop; frame++) {
 				if (l.loop && voice.position >= loopEnd) {
 					voice.position =
 						loopStart + ((voice.position - loopStart) % (loopEnd - loopStart))
 				}
 				if (voice.position >= end) {
 					voice.done = true
-					continue
+					break
 				}
 				const age = voice.age / sampleRate
 				if (voice.released !== undefined) {
 					voice.level =
-						voice.releaseLevel *
-						Math.max(0, 1 - voice.released / Math.max(1, l.release * sampleRate))
+						voice.releaseLevel * Math.max(0, 1 - voice.released / releaseFrames)
 					voice.released++
 					if (voice.level <= 0) {
 						voice.done = true
-						continue
+						break
 					}
 				} else {
 					voice.level =
@@ -190,36 +267,39 @@ class LayeredSamplerProcessor extends AudioWorkletProcessor {
 				}
 				const index = Math.floor(voice.position),
 					fraction = voice.position - index
-				for (let ch = 0; ch < 2; ch++) {
-					const channel = l.channels[ch % l.channels.length]
-					const next =
-						l.loop && index + 1 >= loopEnd
-							? Math.floor(loopStart)
-							: Math.min(index + 1, Math.ceil(end) - 1)
-					let value = channel[index] * (1 - fraction) + (channel[next] ?? 0) * fraction
-					if (l.filter !== "off") {
-						const z = voice.z[ch],
-							filtered = voice.b[0] * value + z[0]
-						z[0] = voice.b[1] * value - voice.a1 * filtered + z[1]
-						z[1] = voice.b[2] * value - voice.a2 * filtered
-						value = filtered
-					}
-					if (outputs[voice.part]?.[ch]) {
-						outputs[voice.part][ch][frame] += value * voice.gain * voice.level
-					}
+				const next =
+					l.loop && index + 1 >= loopEnd
+						? Math.floor(loopStart)
+						: Math.min(index + 1, last)
+				let a = left[index] * (1 - fraction) + (left[next] ?? 0) * fraction
+				let b =
+					right === left
+						? a
+						: right[index] * (1 - fraction) + (right[next] ?? 0) * fraction
+				if (filtered) {
+					const x = l.b[0] * a + zL[0],
+						y = l.b[0] * b + zR[0]
+					zL[0] = l.b[1] * a - l.a1 * x + zL[1]
+					zL[1] = l.b[2] * a - l.a2 * x
+					zR[0] = l.b[1] * b - l.a1 * y + zR[1]
+					zR[1] = l.b[2] * b - l.a2 * y
+					a = x
+					b = y
+				}
+				if (outL) {
+					outL[frame] += a * voice.gain * voice.level
+				}
+				if (outR) {
+					outR[frame] += b * voice.gain * voice.level
 				}
 				voice.position += voice.playbackRate
 				voice.age++
 			}
-		}
-		let alive = 0
-		for (const voice of this.voices) {
 			if (!voice.done) {
 				this.voices[alive++] = voice
 			}
 		}
 		this.voices.length = alive
-		return true
 	}
 }
 registerProcessor("harmoneasy-layered-sampler", LayeredSamplerProcessor)
