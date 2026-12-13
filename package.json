@@ -1,6 +1,6 @@
 {
 	"name": "audiobus",
-	"version": "3.2.1",
+	"version": "3.2.2",
 	"description": "Core audio engine with MIDI processing, synthesis, and audio routing",
 	"license": "AGPL-3.0-or-later",
 	"type": "module",

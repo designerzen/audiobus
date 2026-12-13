@@ -797,8 +797,131 @@ export const EQUATION_WAVES: EquationWave[] = [
 			}
 			return sum
 		})
+	},
+	// Instrument voices from Sound of Math (soundofmath.vercel.app),
+	// frozen to one cycle with inharmonic ratios rounded to whole harmonics
+	{
+		title: "Saturated PM bass tanh(c sin(θ + I sin θ))",
+		render: cycle((x, a, b) => {
+			const theta = TAU * x
+			const drive = 0.85 + b * 2.5
+			return (
+				Math.tanh(drive * Math.sin(theta + a * 3 * Math.sin(theta))) +
+				0.15 * Math.sin(2 * theta)
+			)
+		})
+	},
+	{
+		title: "Nested PM sin(θ + I sin(cθ + 0.51 sin(θ/2)))",
+		render: cycle((x, a, b) => {
+			// One cycle spans two turns of θ so the half-rate modulator closes
+			const theta = 2 * TAU * x
+			const ratio = 1 + Math.round(b * 3)
+			const inner = ratio * theta + 0.51 * Math.sin(theta / 2)
+			return Math.sin(theta + a * 3 * Math.sin(inner))
+		})
+	},
+	{
+		title: "Mallet overtone sin θ + A sin(nθ)",
+		render: cycle((x, a, b) => {
+			const theta = TAU * x
+			return Math.sin(theta) + 0.61 * a * Math.sin((2 + Math.round(b * 4)) * theta)
+		})
+	},
+	{
+		title: "Drawbar organ Σ aₙ sin(nθ), a = [1, c, m, cm]",
+		render: cycle((x, a, b) => {
+			const theta = TAU * x
+			return (
+				Math.sin(theta) +
+				a * Math.sin(2 * theta) +
+				b * Math.sin(3 * theta) +
+				a * b * Math.sin(4 * theta)
+			)
+		})
+	},
+	{
+		title: "Chip voice pulse(w) + triangle(2θ)",
+		render: cycle((x, a, b) => {
+			const width = 0.05 + a * 0.45
+			return (x < width ? 0.43 : -0.43) + b * triangle(2 * x)
+		})
+	},
+	{
+		title: "Pulse bass pulse(w) + ½ saw",
+		render: cycle((x, a) => {
+			const width = 0.05 + a * 0.9
+			return (x < width ? 1 : -1) + 0.5 * (1 - 2 * x)
+		})
+	},
+	{
+		title: "Variable-slope saw (bowed VarSaw)",
+		render: cycle((x, a) => {
+			// Rises over the first w of the cycle and falls over the rest
+			const width = 0.01 + a * 0.98
+			return x < width ? (2 * x) / width - 1 : 1 - (2 * (x - width)) / (1 - width)
+		})
+	},
+	{
+		title: "Vocal formants F₁, F₂ (windowed sines)",
+		render: cycle((x, a, b) => {
+			// A Hann-windowed sine at each formant, resynced every cycle
+			const window = 0.5 - 0.5 * Math.cos(TAU * x)
+			const first = 1 + Math.round(a * 7)
+			const second = first + 1 + Math.round(b * 15)
+			return (
+				window * (Math.sin(TAU * first * x) + 0.46 * Math.sin(TAU * second * x)) +
+				0.32 * Math.sin(TAU * x)
+			)
+		})
+	},
+	// A plain source to feed into a chain of equations
+	{
+		title: "Sine sin(2πx)",
+		render: cycle((x) => Math.sin(TAU * x))
 	}
 ]
+
+/** One equation in a chain, with its own shape parameters */
+export interface EquationStage {
+	equation: number
+	a: number
+	b: number
+}
+
+/**
+ * Renders the first stage's cycle, then feeds it through each later stage in turn.
+ * A later equation acts as a function of the signal: the incoming signal, scaled from
+ * its lowest to its highest value, chooses where to read within that equation's cycle,
+ * so a sine fed into any equation sweeps through its shape and back once per cycle.
+ */
+export function renderEquationChain(stages: readonly EquationStage[], size: number): Float64Array {
+	const [source, ...shapers] = stages
+	let signal = EQUATION_WAVES[source.equation].render(size, source.a, source.b)
+	for (const { equation, a, b } of shapers) {
+		signal = shapeThrough(signal, EQUATION_WAVES[equation].render(size, a, b))
+	}
+	return signal
+}
+
+/** Reads `table` at the phase given by each value of `signal` */
+function shapeThrough(signal: Float64Array, table: Float64Array): Float64Array {
+	let low = Infinity
+	let high = -Infinity
+	for (const value of signal) {
+		low = Math.min(low, value)
+		high = Math.max(high, value)
+	}
+	const range = high - low || 1
+	const length = table.length
+	return signal.map((value) => {
+		// The top of the range lands one sample short of a full turn, so it never wraps to the start
+		const position = ((value - low) / range) * (length - 1)
+		const whole = Math.floor(position)
+		const fraction = position - whole
+		return table[whole] * (1 - fraction) + table[Math.min(whole + 1, length - 1)] * fraction
+	})
+}
 
 const PHI = (1 + Math.sqrt(5)) / 2
 const PI_DIGITS = "3141592653589793238462643383279502884197169399375105820974944592307816406286"
