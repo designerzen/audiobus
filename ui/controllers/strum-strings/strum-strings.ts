@@ -1,6 +1,7 @@
 // oxlint-disable-next-line typescript/triple-slash-reference -- Bundler asset declarations.
 /// <reference path="./assets.d.ts" />
 import { NOTE_OFF, NOTE_ON } from "../../../commands/commands.ts"
+import { GUITAR_TUNINGS } from "../../../instruments/guitar/models.ts"
 import {
 	EVENT_BLUR,
 	EVENT_CHANGE,
@@ -39,7 +40,13 @@ import {
 
 /** Open-string tunings, listed in the order the strings are laid out. */
 export const STRUM_TUNINGS = {
-	guitar: { label: "Guitar", notes: [40, 45, 50, 55, 59, 64] },
+	guitar: { label: "Guitar", notes: GUITAR_TUNINGS[0].notes },
+	...Object.fromEntries(
+		GUITAR_TUNINGS.filter(({ id }) => id !== "standard").map(({ id, name, notes }) => [
+			id,
+			{ label: name, notes }
+		])
+	),
 	bass: { label: "Bass", notes: [28, 33, 38, 43] },
 	ukulele: { label: "Ukulele", notes: [67, 60, 64, 69] },
 	mandolin: { label: "Mandolin", notes: [55, 62, 69, 76] },

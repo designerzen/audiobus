@@ -8,7 +8,10 @@ import {
 	CONTROL_CHANGE,
 	PITCH_BEND
 } from "../../commands/commands"
-import { EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants"
+import {
+	EVENT_CONFIGURATION_CHANGED,
+	EVENT_CONTROL_SCHEMA_CHANGED
+} from "../../events/event-constants"
 import { getAudioDestination } from "../audio-destination"
 import { loadCaptureWorklet } from "../inputs/load-capture-worklet"
 import {
@@ -249,6 +252,16 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 	get options(): GuitarOutputSettings {
 		return { ...this.settings }
 	}
+	/** Performance widgets show the highest string first and count frets from the capo. */
+	get guitarLayout() {
+		const { tuning, capo, model } = this.settings
+		return {
+			tuning: findGuitarTuning(tuning)
+				.notes.map((note) => note + capo)
+				.reverse(),
+			frets: findGuitarModel(model).frets - capo
+		}
+	}
 	hasAudioOutput(): boolean {
 		return true
 	}
@@ -256,6 +269,7 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 		return false
 	}
 	configure(patch: Partial<GuitarOutputSettings>): void {
+		const previous = this.settings
 		this.settings = sanitise(patch, this.settings)
 		this.output.gain.value = this.settings.volume
 		this.post(this.settingsMessage())
@@ -263,6 +277,13 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 			refresh()
 		}
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
+		if (
+			previous.tuning !== this.settings.tuning ||
+			previous.capo !== this.settings.capo ||
+			previous.model !== this.settings.model
+		) {
+			this.dispatchEvent(new Event(EVENT_CONTROL_SCHEMA_CHANGED))
+		}
 	}
 	/** Everything the worklet needs, with ids resolved to their data */
 	private settingsMessage(): Record<string, unknown> {
@@ -545,6 +566,9 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 				(value) => this.configure({ [key]: value }),
 				step
 			)
+			// Give surface and MIDI bindings a stable identity independent of the label.
+			input.dataset.midiControl = key
+			input.setAttribute("aria-label", text)
 			this.refreshers.push(() => {
 				input.value = String(settings()[key])
 			})

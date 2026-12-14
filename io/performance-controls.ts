@@ -12,6 +12,7 @@ import { bindingKey, validateValue } from "control-surface/model"
 import type { ControlBinding, ControlValue } from "control-surface/types"
 
 interface NoteSource {
+	guitarLayout?: { tuning: number[]; frets: number }
 	transform?: unknown
 	dispatchEvent?(event: Event): boolean
 	noteOn?(note: number, velocity: number): unknown
@@ -59,6 +60,7 @@ export function performanceBindings(
 		)
 	}
 	const shared = state
+	const layout = component.guitarLayout
 	const descriptors = [
 		createRelativeKeysControl({
 			id: "surface:relative-keys",
@@ -77,11 +79,12 @@ export function performanceBindings(
 			id: "surface:guitar-tab",
 			label: "Guitar tab",
 			group: "Performance",
-			music: { live: true },
+			music: { live: true, ...layout },
 			help: "Live tablature: edit frets to hold notes, or clear cells to release them."
 		}),
 		createStrumControl({
 			id: "surface:strum",
+			strum: layout && { tuning: layout.tuning },
 			label: "Strum",
 			group: "Performance",
 			help: "Swipe across the strings to strum; pressure controls velocity. Notes ring briefly, then release automatically."
