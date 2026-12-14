@@ -264,12 +264,12 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},
-	[OUTPUT_TYPES.TRUMPET]: {
-		id: OUTPUT_TYPES.TRUMPET,
+	[OUTPUT_TYPES.HORN]: {
+		id: OUTPUT_TYPES.HORN,
 		type: "engine",
 		subtype: "instrument",
-		name: "Trumpet",
-		description: "Physically modelled solo B♭ trumpet with breath, slurs and bell mutes",
+		name: "Horn",
+		description: "Modelled brass including trumpet, trombone, French horn, cornet and tuba",
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},

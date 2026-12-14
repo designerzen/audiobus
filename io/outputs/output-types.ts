@@ -28,7 +28,7 @@ export const VIBRATOR = "vibrator" as const
 export const WAM2 = "wam2" as const
 export const MOOG = "moog" as const
 export const FM = "fm" as const
-export const TRUMPET = "trumpet" as const
+export const HORN = "horn" as const
 export const GUITAR = "guitar" as const
 export const ZETA = "zeta" as const
 export const MONOTRON = "monotron" as const
@@ -88,7 +88,7 @@ export type OutputId =
 	| typeof WAM2
 	| typeof MOOG
 	| typeof FM
-	| typeof TRUMPET
+	| typeof HORN
 	| typeof GUITAR
 	| typeof ZETA
 	| typeof MONOTRON

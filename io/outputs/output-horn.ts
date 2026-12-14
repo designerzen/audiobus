@@ -14,9 +14,9 @@ import { getAudioDestination } from "../audio-destination"
 import { loadCaptureWorklet } from "../inputs/load-capture-worklet"
 import { action, bounded, devicePanel, gadgetSelect, numberControl } from "../device-controls"
 import { musicalCommand } from "../event-clip"
-import register from "../../instruments/trumpet/processor.js"
+import register from "../../instruments/horn/processor.js"
 
-const PROCESSOR_NAME = "harmoneasy-trumpet"
+const PROCESSOR_NAME = "harmoneasy-horn"
 const controls = {
 	breath: "Breath pressure",
 	tongue: "Tongue attack",
@@ -25,7 +25,77 @@ const controls = {
 	vibrato: "Vibrato",
 	volume: "Volume"
 }
+// Estimated model parameters. Root is the open fundamental in concert MIDI,
+// resonance and bell are in Hz, slide sets the legato time constant in seconds.
+export const HORN_MODELS = [
+	{ name: "Trumpet", root: 46, resonance: 2100, bell: 390, edge: 1, attack: 1, slide: 0.005 },
+	{
+		name: "Cornet",
+		root: 46,
+		resonance: 1610,
+		bell: 315,
+		edge: 0.72,
+		attack: 1.15,
+		slide: 0.006
+	},
+	{
+		name: "Flugelhorn",
+		root: 46,
+		resonance: 1120,
+		bell: 235,
+		edge: 0.48,
+		attack: 1.4,
+		slide: 0.008
+	},
+	{
+		name: "Piccolo Trumpet",
+		root: 58,
+		resonance: 3200,
+		bell: 630,
+		edge: 1.15,
+		attack: 0.8,
+		slide: 0.004
+	},
+	{
+		name: "French Horn",
+		root: 29,
+		resonance: 950,
+		bell: 180,
+		edge: 0.4,
+		attack: 1.7,
+		slide: 0.009
+	},
+	{
+		name: "Trombone",
+		root: 34,
+		resonance: 1450,
+		bell: 215,
+		edge: 0.93,
+		attack: 1.2,
+		slide: 0.035
+	},
+	{
+		name: "Bass Trombone",
+		root: 34,
+		resonance: 1120,
+		bell: 150,
+		edge: 0.82,
+		attack: 1.4,
+		slide: 0.04
+	},
+	{
+		name: "Euphonium",
+		root: 34,
+		resonance: 920,
+		bell: 145,
+		edge: 0.52,
+		attack: 1.5,
+		slide: 0.008
+	},
+	{ name: "Tuba", root: 22, resonance: 670, bell: 92, edge: 0.6, attack: 1.9, slide: 0.012 }
+]
 const defaults = {
+	model: HORN_MODELS[0].name,
 	breath: 0.8,
 	tongue: 0.65,
 	tension: 0.5,
@@ -40,15 +110,16 @@ const mutes = ["Open", "Straight", "Cup"]
 const keys = Object.keys(controls) as (keyof typeof controls)[]
 function sanitise(patch: Partial<Settings>, current: Settings) {
 	const next = { ...current }
+	if (patch.model && HORN_MODELS.some((m) => m.name === patch.model)) next.model = patch.model
 	for (const key of keys) next[key] = bounded(patch[key], current[key], 0, 1)
 	if (patch.mute && mutes.includes(patch.mute)) next.mute = patch.mute
 	return next
 }
 
-export default class OutputTrumpet extends EventTarget implements IAudioOutput {
-	readonly uuid = `Output-Trumpet-${crypto.randomUUID()}`
-	readonly name = "Trumpet"
-	readonly description = "Physically modelled solo B♭ trumpet"
+export default class OutputHorn extends EventTarget implements IAudioOutput {
+	readonly uuid = `Output-Horn-${crypto.randomUUID()}`
+	readonly name = "Horn"
+	readonly description = "Physically modelled solo brass instruments"
 	readonly isHidden = false
 	readonly requiresConnectionControl = false
 	readonly configurationAffectsNoteRouting = false
@@ -74,6 +145,9 @@ export default class OutputTrumpet extends EventTarget implements IAudioOutput {
 	get isConnected() {
 		return this.connected && !this.destroyed
 	}
+	private get model() {
+		return HORN_MODELS.find((m) => m.name === this.settings.model) ?? HORN_MODELS[0]
+	}
 	get options() {
 		return { ...this.settings }
 	}
@@ -86,7 +160,10 @@ export default class OutputTrumpet extends EventTarget implements IAudioOutput {
 	configure(patch: Partial<Settings>) {
 		this.settings = sanitise(patch, this.settings)
 		this.output.gain.setTargetAtTime(this.settings.volume, this.context.currentTime, 0.01)
-		this.node?.port.postMessage({ type: "settings", value: this.settings })
+		this.node?.port.postMessage({
+			type: "settings",
+			value: { ...this.settings, profile: this.model }
+		})
 		for (const refresh of this.refreshers) refresh()
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 	}
@@ -106,7 +183,10 @@ export default class OutputTrumpet extends EventTarget implements IAudioOutput {
 				})
 				node.connect(this.output)
 				this.node = node
-				node.port.postMessage({ type: "settings", value: this.settings })
+				node.port.postMessage({
+					type: "settings",
+					value: { ...this.settings, profile: this.model }
+				})
 				for (const message of this.pending.splice(0)) node.port.postMessage(message)
 			})
 			.catch((error) => {
@@ -174,6 +254,14 @@ export default class OutputTrumpet extends EventTarget implements IAudioOutput {
 	async createGui() {
 		if (this.gui) return this.gui
 		const gui = devicePanel()
+		const model = gadgetSelect(
+			"Instrument",
+			HORN_MODELS.map(({ name }) => ({ name, value: name })),
+			this.settings.model,
+			(model) => this.configure({ model })
+		)
+		gui.append(model.host)
+		this.refreshers.push(() => model.set(this.settings.model))
 		const mute = gadgetSelect(
 			"Bell",
 			mutes.map((name) => ({ name, value: name })),
@@ -200,6 +288,7 @@ export default class OutputTrumpet extends EventTarget implements IAudioOutput {
 		}
 		action(gui, "Play a phrase", async () => {
 			await this.connect()
+			const transpose = this.model.root === 29 ? -12 : this.model.root - 46
 			const start = this.context.currentTime + 0.025
 			for (const [number, offset, duration, velocity] of [
 				[58, 0, 0.32, 72],
@@ -210,7 +299,12 @@ export default class OutputTrumpet extends EventTarget implements IAudioOutput {
 			]) {
 				for (const type of [NOTE_ON, NOTE_OFF]) {
 					await this.sendCommand({
-						...musicalCommand({ type, number, velocity, channel: 16 }),
+						...musicalCommand({
+							type,
+							number: number + transpose,
+							velocity,
+							channel: 16
+						}),
 						audioTime: start + offset + (type === NOTE_OFF ? duration : 0)
 					})
 				}
