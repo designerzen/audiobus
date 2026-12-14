@@ -264,6 +264,15 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},
+	[OUTPUT_TYPES.TRUMPET]: {
+		id: OUTPUT_TYPES.TRUMPET,
+		type: "engine",
+		subtype: "instrument",
+		name: "Trumpet",
+		description: "Physically modelled solo B♭ trumpet with breath, slurs and bell mutes",
+		icon: "/icons/device-instrument.svg",
+		category: "Synthesis"
+	},
 	[OUTPUT_TYPES.GUITAR]: {
 		id: OUTPUT_TYPES.GUITAR,
 		type: "engine",
