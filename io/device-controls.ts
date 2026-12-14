@@ -36,6 +36,46 @@ export function devicePanel(): HTMLDivElement {
 	return panel
 }
 
+const gadgetsSupported = () => typeof HTMLElement.prototype.attachInternals === "function"
+
+/**
+ * Loaders for gadgets that static markup uses. Each resolves once the element is defined;
+ * without form-associated custom elements the markup stays plain and the promise resolves at once.
+ */
+export const loadSliderGadget = async (): Promise<void> => {
+	if (gadgetsSupported()) {
+		await import("accessible-gadgets/src/components/slider")
+	}
+}
+export const loadSelectGadget = async (): Promise<void> => {
+	if (gadgetsSupported()) {
+		await import("accessible-gadgets/src/components/select")
+	}
+}
+export const loadCheckboxGadget = async (): Promise<void> => {
+	if (gadgetsSupported()) {
+		await import("accessible-gadgets/src/components/checkbox")
+	}
+}
+export const loadInputGadget = async (): Promise<void> => {
+	if (gadgetsSupported()) {
+		await import("accessible-gadgets/src/components/input")
+	}
+}
+
+/** One option of an accessible-gadgets select, built the way `gadgetSelect` builds its own. */
+export function gadgetSelectItem(value: string, name: string): HTMLElement {
+	const item = document.createElement("ui-select-item"),
+		text = document.createElement("ui-select-item-text"),
+		indicator = document.createElement("ui-select-item-indicator")
+	text.textContent = name
+	indicator.setAttribute("aria-hidden", "true")
+	indicator.textContent = "✓"
+	item.setAttribute("value", value)
+	item.append(text, indicator)
+	return item
+}
+
 /**
  * A numeric setting as an accessible-gadgets slider: drag, or single-tap the − / +
  * buttons. A visually hidden number input mirrors the value so callers and tests that
@@ -225,11 +265,7 @@ export function gadgetSelect(
 	trigger.className = "select-trigger"
 	control.setAttribute("default-value", selected)
 	for (const choice of choices) {
-		const indicator = make("ui-select-item-indicator", "✓")
-		indicator.setAttribute("aria-hidden", "true")
-		const item = make("ui-select-item", make("ui-select-item-text", choice.name), indicator)
-		item.setAttribute("value", choice.value)
-		content.append(item)
+		content.append(gadgetSelectItem(choice.value, choice.name))
 	}
 	status.dataset.feedback = ""
 	status.setAttribute("role", "status")
