@@ -22,7 +22,10 @@ import {
 import { musicalCommand } from "../event-clip"
 import registerGuitarProcessor from "../../instruments/guitar/processor.js"
 import {
+	GUITAR_ARTICULATIONS,
+	GUITAR_CABINETS,
 	GUITAR_HAND_POSITIONS,
+	GUITAR_LEGATO_MODES,
 	GUITAR_MODELS,
 	GUITAR_PLUCKS,
 	GUITAR_STRUM_DIRECTIONS,
@@ -30,6 +33,9 @@ import {
 	findGuitarModel,
 	findGuitarPluck,
 	findGuitarTuning,
+	type GuitarArticulation,
+	type GuitarCabinetId,
+	type GuitarLegatoMode,
 	type GuitarStrumDirection
 } from "../../instruments/guitar/models"
 
@@ -37,8 +43,13 @@ const PROCESSOR_NAME = "harmoneasy-guitar"
 const CHANNELS = 16
 /** Deepest finger vibrato from the modulation wheel, in cents */
 const VIBRATO_DEPTH = 35
-/** An open G major chord, lowest string first, for the audition button */
-const AUDITION_CHORD = [43, 47, 50, 55, 59, 67]
+/** Chord progression cycled by the audition button, lowest string first */
+const AUDITION_CHORDS = [
+	[43, 47, 50, 55, 59, 67], // G major
+	[40, 47, 52, 55, 59, 64], // E minor
+	[48, 52, 55, 60, 64], // C major
+	[50, 57, 62, 66] // D major
+]
 
 export interface GuitarOutputSettings {
 	/** Instrument id from GUITAR_MODELS */
@@ -50,11 +61,18 @@ export interface GuitarOutputSettings {
 	pluck: string
 	/** Where the string is plucked, as a fraction of its length from the bridge */
 	pickPosition: number
-	/** Milliseconds for the pick to sweep across a six-string chord */
+	/** Nominal milliseconds from first to last string */
 	strum: number
 	strumDirection: GuitarStrumDirection
+	/** Velocity-dependent timing and pick accents */
+	strumFeel: number
+	/** Maximum number of treble strings swept on the return stroke */
+	upstrokeStrings: number
+	articulation: GuitarArticulation
 	/** Fret the hand plays around, or -1 to follow the music */
 	handPosition: number
+	/** How overlapping notes on the same string connect without re-picking */
+	legato: GuitarLegatoMode
 	palmMute: number
 	/** Ignore note releases, so strings ring until played again */
 	letRing: boolean
@@ -67,8 +85,17 @@ export interface GuitarOutputSettings {
 	/** How strongly unplayed strings ring in sympathy */
 	sympathetic: number
 	fretNoise: number
+	stringAge: number
+	fretRattle: number
+	cabinet: GuitarCabinetId
+	/** Neck to soundhole, or speaker centre to edge */
+	micPosition: number
+	/** Distance in centimetres */
+	micDistance: number
 	/** Amplifier overdrive, 0 to 1 */
 	drive: number
+	/** Room or spring reverb mix, 0 to 1 */
+	reverb: number
 	/** Stereo spread of the strings */
 	width: number
 	volume: number
@@ -81,6 +108,7 @@ type GuitarOptions = Partial<GuitarOutputSettings> & {
 }
 
 const DIRECTIONS = GUITAR_STRUM_DIRECTIONS.map(({ id }) => id) as GuitarStrumDirection[]
+const LEGATO_MODES = GUITAR_LEGATO_MODES.map(({ id }) => id) as GuitarLegatoMode[]
 const HAND_POSITIONS: number[] = GUITAR_HAND_POSITIONS.map(({ value }) => value)
 
 function sanitise(
@@ -88,6 +116,8 @@ function sanitise(
 	current: GuitarOutputSettings
 ): GuitarOutputSettings {
 	const model = findGuitarModel(patch.model ?? current.model).id
+	const modelChanged = model !== current.model
+	const modelData = findGuitarModel(model)
 	const handPosition = Math.round(bounded(patch.handPosition, current.handPosition, -1, 12))
 	return {
 		model,
@@ -96,10 +126,18 @@ function sanitise(
 		pluck: findGuitarPluck(patch.pluck ?? current.pluck).id,
 		pickPosition: bounded(patch.pickPosition, current.pickPosition, 0.04, 0.5),
 		strum: bounded(patch.strum, current.strum, 0, 120),
+		strumFeel: bounded(patch.strumFeel, current.strumFeel, 0, 1),
+		upstrokeStrings: Math.round(bounded(patch.upstrokeStrings, current.upstrokeStrings, 1, 6)),
+		articulation:
+			GUITAR_ARTICULATIONS.find(({ id }) => id === patch.articulation)?.id ??
+			current.articulation,
 		strumDirection: DIRECTIONS.includes(patch.strumDirection as GuitarStrumDirection)
 			? (patch.strumDirection as GuitarStrumDirection)
 			: current.strumDirection,
 		handPosition: HAND_POSITIONS.includes(handPosition) ? handPosition : current.handPosition,
+		legato: LEGATO_MODES.includes(patch.legato as GuitarLegatoMode)
+			? (patch.legato as GuitarLegatoMode)
+			: current.legato,
 		palmMute: bounded(patch.palmMute, current.palmMute, 0, 1),
 		letRing: typeof patch.letRing === "boolean" ? patch.letRing : current.letRing,
 		brightness: bounded(patch.brightness, current.brightness, 0, 1),
@@ -107,13 +145,14 @@ function sanitise(
 		body: bounded(patch.body, current.body, 0, 2),
 		sympathetic: bounded(patch.sympathetic, current.sympathetic, 0, 1),
 		fretNoise: bounded(patch.fretNoise, current.fretNoise, 0, 1),
-		// A new instrument brings its own amplifier unless the drive is chosen too
-		drive: bounded(
-			patch.drive,
-			model !== current.model ? findGuitarModel(model).drive : current.drive,
-			0,
-			1
-		),
+		stringAge: bounded(patch.stringAge, current.stringAge, 0, 1),
+		fretRattle: bounded(patch.fretRattle, current.fretRattle, 0, 2),
+		cabinet: GUITAR_CABINETS.find(({ id }) => id === patch.cabinet)?.id ?? current.cabinet,
+		micPosition: bounded(patch.micPosition, current.micPosition, 0, 1),
+		micDistance: bounded(patch.micDistance, current.micDistance, 5, 100),
+		// A new instrument brings its own amplifier and ambience unless chosen explicitly
+		drive: bounded(patch.drive, modelChanged ? modelData.drive : current.drive, 0, 1),
+		reverb: bounded(patch.reverb, modelChanged ? modelData.reverb : current.reverb, 0, 1),
 		width: bounded(patch.width, current.width, 0, 1),
 		volume: bounded(patch.volume, current.volume, 0, 2),
 		pitchBendRange: bounded(patch.pitchBendRange, current.pitchBendRange, 0, 24)
@@ -128,7 +167,11 @@ const DEFAULTS: GuitarOutputSettings = {
 	pickPosition: 0.14,
 	strum: 22,
 	strumDirection: "alternate",
+	strumFeel: 0.55,
+	upstrokeStrings: 6,
+	articulation: "normal",
 	handPosition: -1,
+	legato: "off",
 	palmMute: 0,
 	letRing: false,
 	brightness: 0.5,
@@ -136,7 +179,13 @@ const DEFAULTS: GuitarOutputSettings = {
 	body: 1,
 	sympathetic: 0.6,
 	fretNoise: 0.4,
+	stringAge: 0,
+	fretRattle: 1,
+	cabinet: "auto",
+	micPosition: 0.5,
+	micDistance: 25,
 	drive: GUITAR_MODELS[0].drive,
+	reverb: GUITAR_MODELS[0].reverb,
 	width: 0.6,
 	volume: 0.8,
 	pitchBendRange: 2
@@ -173,6 +222,9 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 	private gui?: HTMLElement
 	/** Moves each control to the current settings after a change made elsewhere */
 	private refreshers: (() => void)[] = []
+	private auditionStep = 0
+	private auditionTimer?: ReturnType<typeof setTimeout>
+	private auditionChord?: readonly number[]
 
 	constructor(options: GuitarOptions) {
 		super()
@@ -180,10 +232,12 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 			throw new Error("Guitar requires an audio context")
 		}
 		this.context = options.audioContext
+		const initialModel = findGuitarModel(options.model)
 		this.settings = sanitise(options, {
 			...DEFAULTS,
-			model: findGuitarModel(options.model).id,
-			drive: findGuitarModel(options.model).drive
+			model: initialModel.id,
+			drive: initialModel.drive,
+			reverb: initialModel.reverb
 		})
 		this.output = this.context.createGain()
 		this.output.gain.value = this.settings.volume
@@ -218,6 +272,7 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 			value: {
 				...settings,
 				model: findGuitarModel(settings.model),
+				cabinet: GUITAR_CABINETS.find(({ id }) => id === settings.cabinet)?.cabinet,
 				tuning: findGuitarTuning(settings.tuning).notes,
 				pluck: findGuitarPluck(settings.pluck),
 				strum: settings.strum / 1000
@@ -379,7 +434,7 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 			}
 		} else if (controller === 1) {
 			this.vibratos[channel] = (bounded(value, 0, 0, 127) / 127) * VIBRATO_DEPTH
-			this.post({ type: "vibrato", channel, value: this.vibratos[channel] })
+			this.post({ type: "vibrato", channel, value: this.vibratos[channel], time })
 		} else if (controller === 120 || controller === 123) {
 			this.sustained.delete(channel)
 			for (const id of this.released) {
@@ -395,7 +450,8 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 			this.post({
 				type: "gain",
 				channel,
-				value: this.volumes[channel] * this.expressions[channel]
+				value: this.volumes[channel] * this.expressions[channel],
+				time
 			})
 		}
 	}
@@ -414,10 +470,21 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 		this.pending = this.pending.filter((message) => message.type === "settings")
 		this.post({ type: "panic" })
 	}
-	/** Strums an open G major chord so the instrument can be heard without a controller. */
+	/** Strums chords from a progression so the instrument can be heard without a controller. */
 	private async audition(): Promise<void> {
+		if (this.auditionTimer !== undefined) {
+			clearTimeout(this.auditionTimer)
+			this.auditionTimer = undefined
+			if (this.auditionChord) {
+				for (const number of this.auditionChord) {
+					this.noteOff(number)
+				}
+			}
+		}
+		const chord = AUDITION_CHORDS[this.auditionStep++ % AUDITION_CHORDS.length]
+		this.auditionChord = chord
 		const start = this.context.currentTime + 0.05
-		for (const number of AUDITION_CHORD) {
+		for (const number of chord) {
 			await this.sendCommand(
 				musicalCommand({
 					type: NOTE_ON,
@@ -428,8 +495,10 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 				})
 			)
 		}
-		setTimeout(() => {
-			for (const number of AUDITION_CHORD) {
+		this.auditionTimer = setTimeout(() => {
+			this.auditionTimer = undefined
+			this.auditionChord = undefined
+			for (const number of chord) {
 				this.noteOff(number)
 			}
 		}, 2200)
@@ -509,6 +578,13 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 		)
 		select(
 			hands,
+			"Articulation",
+			GUITAR_ARTICULATIONS.map(({ id, name }) => ({ name, value: id })),
+			() => settings().articulation,
+			(articulation) => this.configure({ articulation: articulation as GuitarArticulation })
+		)
+		select(
+			hands,
 			"Fretting hand",
 			GUITAR_HAND_POSITIONS.map(({ value, name }) => ({ name, value: String(value) })),
 			() => String(settings().handPosition),
@@ -516,15 +592,25 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 		)
 		select(
 			hands,
+			"Legato",
+			GUITAR_LEGATO_MODES.map(({ id, name }) => ({ name, value: id })),
+			() => settings().legato,
+			(legato) => this.configure({ legato: legato as GuitarLegatoMode })
+		)
+		slider(hands, "Pick position", "pickPosition", 0.04, 0.5, 0.01)
+		slider(hands, "Palm mute", "palmMute", 0, 1, 0.01)
+		const strokes = group("Strumming")
+		select(
+			strokes,
 			"Strum direction",
 			GUITAR_STRUM_DIRECTIONS.map(({ id, name }) => ({ name, value: id })),
 			() => settings().strumDirection,
 			(strumDirection) =>
 				this.configure({ strumDirection: strumDirection as GuitarStrumDirection })
 		)
-		slider(hands, "Strum time (ms)", "strum", 0, 120, 1)
-		slider(hands, "Pick position", "pickPosition", 0.04, 0.5, 0.01)
-		slider(hands, "Palm mute", "palmMute", 0, 1, 0.01)
+		slider(strokes, "Full sweep (ms)", "strum", 0, 120, 1)
+		slider(strokes, "Timing and accents", "strumFeel", 0, 1, 0.01)
+		slider(strokes, "Strings on upstroke", "upstrokeStrings", 1, 6, 1)
 		const ring = gadgetSwitch("Let strings ring", settings().letRing, (letRing) =>
 			this.configure({ letRing })
 		)
@@ -541,7 +627,32 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 		slider(tone, "Body resonance", "body", 0, 2, 0.01)
 		slider(tone, "Sympathetic strings", "sympathetic", 0, 1, 0.01)
 		slider(tone, "Fret noise", "fretNoise", 0, 1, 0.01)
-		slider(tone, "Amp drive", "drive", 0, 1, 0.01)
+		slider(tone, "Fret rattle", "fretRattle", 0, 2, 0.01)
+		slider(tone, "String age", "stringAge", 0, 1, 0.01)
+
+		const studio = group("Amp and microphones")
+		select(
+			studio,
+			"Speaker cabinet",
+			GUITAR_CABINETS.map(({ id, name }) => ({ name, value: id })),
+			() => settings().cabinet,
+			(cabinet) => this.configure({ cabinet: cabinet as GuitarCabinetId })
+		)
+		slider(studio, "Amp drive", "drive", 0, 1, 0.01)
+		slider(studio, "Mic position", "micPosition", 0, 1, 0.01)
+		slider(studio, "Mic distance (cm)", "micDistance", 5, 100, 1)
+		slider(studio, "Reverb", "reverb", 0, 1, 0.01)
+		const placement = document.createElement("small")
+		const describeMic = () => {
+			const { cabinet, model, drive } = settings()
+			placement.textContent =
+				cabinet !== "auto" || findGuitarModel(model).cabinet || drive > 0
+					? "Move the mic from the bright speaker centre (0) to the warmer cone edge (1)."
+					: "Move the mic from the clear neck joint (0) to the fuller soundhole (1)."
+		}
+		describeMic()
+		this.refreshers.push(describeMic)
+		studio.append(placement)
 
 		const output = group("Output")
 		slider(output, "Volume", "volume", 0, 2, 0.01)
@@ -562,6 +673,10 @@ export default class OutputGuitar extends EventTarget implements IAudioOutput {
 		}
 		this.destroyed = true
 		this.connected = false
+		if (this.auditionTimer !== undefined) {
+			clearTimeout(this.auditionTimer)
+			this.auditionTimer = undefined
+		}
 		this.allNotesOff()
 		this.post({ type: "destroy" })
 		this.node?.disconnect()
