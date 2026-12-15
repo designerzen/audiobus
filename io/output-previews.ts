@@ -17,6 +17,8 @@ export const OUTPUT_PREVIEWS: Record<string, string> = {
 		"/previews/outputs/output--webclap--uk.co.signalsmith-audio.plugins.example-synth.jpg",
 	"output:webclap:org.rust-audio.clack.polysynth":
 		"/previews/outputs/output--webclap--org.rust-audio.clack.polysynth.jpg",
+	"output:webclap:org.xirtus.pms.suite":
+		"/previews/outputs/output--webclap--org.xirtus.pms.suite.jpg",
 	"output:webclap:com.plinken.organ": "/previews/outputs/output--webclap--com.plinken.organ.jpg",
 	"output:webclap:com.plinken.piano": "/previews/outputs/output--webclap--com.plinken.piano.jpg",
 	"output:webclap:com.plinken.pulze": "/previews/outputs/output--webclap--com.plinken.pulze.jpg",

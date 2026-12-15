@@ -45,6 +45,29 @@ export const CLAP_PATCHES: CLAPPatch[] = [
 		}
 	},
 	{
+		id: "org.xirtus.pms.suite",
+		name: "PMS Physical Modeling Suite",
+		author: "xirtus",
+		description:
+			"Play 73 physically modelled strings, winds, brass, keys, plucked, mallet and drum instruments, with wear and tuning controls.",
+		url: "/webclap/plugins/org.xirtus.pms.suite.wasm",
+		factory: "org.xirtus.pms.suite",
+		features: ["instrument", "synthesizer", "stereo"],
+		category: "Synthesizers",
+		title: "PMS Physical Modeling Suite — xirtus WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "xirtus",
+			sourceUrl: "https://github.com/xirtus/pms",
+			license: "MIT OR Apache-2.0",
+			licenseUrls: [
+				"/webclap/plugins/pms-LICENSE-MIT.txt",
+				"/webclap/plugins/pms-LICENSE-APACHE.txt"
+			]
+		}
+	},
+	{
 		id: "com.plinken.organ",
 		name: "Organ",
 		author: "Plinken",
