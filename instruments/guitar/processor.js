@@ -18,6 +18,26 @@ export default function registerGuitarProcessor(config) {
 	const FREE = 3e-4
 	const midiFrequency = (note) => 440 * 2 ** ((note - 69) / 12)
 	const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
+	/** Extra bridge loss per unit of body response: the strongest wolf note loses about 40% of its decay. */
+	const BODY_LOSS = 0.7
+	/** Time constant of the tension-modulation pitch glide after a pluck */
+	const GLIDE_SECONDS = 0.33
+
+	/** Returns 0..1, how strongly the body's modes admit a string at this frequency (1 at the strongest mode's peak).
+	 * After pms plucked.rs (MIT/Apache-2.0): the in-plane string loses most where the body admittance peaks. */
+	const bodyResponse = (modes, frequency) => {
+		let response = 0
+		let peak = 0
+		for (let i = 0; i < modes.length; i++) {
+			const mode = modes[i]
+			const g = (frequency * mode.frequency) / mode.q
+			const detune = mode.frequency * mode.frequency - frequency * frequency
+			const power = mode.gain * mode.gain
+			response += (power * g * g) / (detune * detune + g * g)
+			peak = Math.max(peak, power)
+		}
+		return peak > 0 ? Math.min(1, response / peak) : 0
+	}
 
 	// Phase delay and gain of the one-pole loss filter y = (1 - a)x + a y[n-1] at angular frequency w.
 	const lossDelay = (a, w) => Math.atan2(a * Math.sin(w), 1 - a * Math.cos(w)) / w
@@ -270,6 +290,10 @@ export default function registerGuitarProcessor(config) {
 			this.loopGain = 0
 			this.pickupDelay = 2
 			this.humbuckerDelay = 2
+			/** Body response at the open pitch, cached for the model and frequency it was computed for */
+			this.bodyResponse = 0
+			this.bodyFrequency = 0
+			this.bodyModel = null
 			this.panLeft = 1
 			this.panRight = 1
 		}
@@ -648,6 +672,16 @@ export default function registerGuitarProcessor(config) {
 			let decay = model.sustain * settings.sustain * Math.sqrt(110 / frequency)
 			// Fretting high on the neck slightly shortens sustain
 			decay *= 1 / (1 + 0.015 * string.fret)
+			// Notes near a body resonance leak into the bridge faster (a wolf note)
+			const modes = model.body.modes
+			if (modes?.length) {
+				if (string.bodyModel !== model || string.bodyFrequency !== string.frequency) {
+					string.bodyModel = model
+					string.bodyFrequency = string.frequency
+					string.bodyResponse = bodyResponse(modes, string.frequency)
+				}
+				decay /= 1 + BODY_LOSS * string.bodyResponse
+			}
 			decay *= 1 - 0.93 * palm
 			const wear = (settings.stringAge ?? 0) * (string.wound ? 1 : 0.7)
 			decay *= 1 - 0.42 * wear
@@ -1089,9 +1123,12 @@ export default function registerGuitarProcessor(config) {
 				0.02,
 				1
 			)
-			// Tension rises with a big pluck, so the note starts a few cents sharp and settles
+			// Tension rises with a big pluck, so the note starts a few cents sharp and settles.
+			// Low notes swing further than high ones (after pms plucked.rs, MIT/Apache-2.0)
 			string.glide =
-				(10 * velocity * velocity * hardness * (string.wound ? 0.6 : 1)) / string.partial
+				Math.min(8, (5 * velocity * velocity * 65.4) / string.frequency) *
+				hardness *
+				(string.wound ? 0.6 : 1)
 			string.contact = string.dead ? 0.08 : ringing ? 1 - 0.65 * hardness : 1
 			// Hard plucks on low action kiss the adjacent frets briefly
 			const buzzAmount = (model.buzz ?? 0) * Math.max(0, velocity - 0.55) * 2.2
@@ -1107,7 +1144,12 @@ export default function registerGuitarProcessor(config) {
 			const period = sampleRate / string.frequency
 			const length = clamp(Math.round(period), 4, string.excitation.length)
 			// Upstrokes naturally strike a hair closer to the bridge
-			const basePos = settings.pickPosition * (upstroke ? 0.88 : 1)
+			let basePos = settings.pickPosition * (upstroke ? 0.88 : 1)
+			// The hand stays put while fretting shortens the string, so the pick sits
+			// proportionally further from the bridge (after pms plucked.rs, MIT/Apache-2.0)
+			if (string.fret > 0) {
+				basePos = Math.max(basePos, Math.min(0.5, basePos * 2 ** (string.fret / 12)))
+			}
 			// A light touch admits only multiples of the selected partial. Model one
 			// vibrating segment, mirroring the pick into it and fading at its nodes.
 			const phase = (basePos * (1 + (Math.random() - 0.5) * 0.12) * string.partial) % 1
@@ -1205,7 +1247,7 @@ export default function registerGuitarProcessor(config) {
 			if (this.vibratoPhase > TAU) {
 				this.vibratoPhase -= TAU
 			}
-			const glideDecay = Math.exp(-CONTROL_RATE / (0.09 * sampleRate))
+			const glideDecay = Math.exp(-CONTROL_RATE / (GLIDE_SECONDS * sampleRate))
 			const buzzDecay = Math.exp(-CONTROL_RATE / (0.055 * sampleRate))
 			let awake =
 				this.click > 1e-6 ||
