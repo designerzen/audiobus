@@ -16,6 +16,67 @@ export default function registerHornProcessor(config) {
 	const smooth = decay(0.006)
 	const dc = decay(1 / (tau * 28))
 	const hiss = decay(1 / (tau * 5500))
+	// Smooth-rectifier knee for the lip gap, squared: a 0.02 knee leaves 0.01 of gap
+	// at closure and is within 0.3% of the hard cutoff once 0.1 past it.
+	const soft = 4e-4
+	// Breath turbulence level at unit flow^1.5, plus extra during the tongue attack.
+	const noiseBase = 0.009
+	const noiseChiff = 0.11
+	const muteFade = 1 / (0.02 * rate)
+	// Mute radiation EQ, after pms trumpet.rs (MIT/Apache-2.0). Sections are
+	// [type, Hz, Q, dB, minimum Hz] with Hz scaled by bell size, then an output gain
+	// (pms gains raised, Harmon less so as it is hot at 2 kHz, to hold the old mutes loudness).
+	const mutes = {
+		Straight: {
+			gain: 0.87,
+			eq: [
+				["hp", 550, 0.71, 0, 120],
+				["peak", 1150, 2.5, -8],
+				["peak", 2800, 1.8, 7.2],
+				["peak", 4800, 3, 4.2]
+			]
+		},
+		Cup: {
+			gain: 0.7,
+			eq: [
+				["hp", 320, 0.71, 0, 100],
+				["peak", 1000, 1.4, 4.2],
+				["peak", 2100, 2.2, -6.2],
+				["lp", 2600, 0.75]
+			]
+		},
+		// The stem-out Harmon: thin, nasal and bright.
+		Harmon: {
+			gain: 0.55,
+			eq: [
+				["hp", 1050, 0.88, 0, 240],
+				["peak", 1950, 3.7, 9],
+				["peak", 4300, 3.1, 6.8],
+				["lp", 6800, 0.71]
+			]
+		}
+	}
+	// RBJ biquad coefficients, normalised: [b0, b1, b2, a1, a2].
+	function biquad(type, hz, q, db) {
+		const w = (tau * hz) / rate
+		const cos = Math.cos(w)
+		const alpha = Math.sin(w) / (2 * q)
+		const a = 10 ** (db / 40)
+		const a0 = type === "peak" ? 1 + alpha / a : 1 + alpha
+		const b =
+			type === "hp"
+				? [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2]
+				: type === "lp"
+					? [(1 - cos) / 2, 1 - cos, (1 - cos) / 2]
+					: [1 + alpha * a, -2 * cos, 1 - alpha * a]
+		return [
+			b[0] / a0,
+			b[1] / a0,
+			b[2] / a0,
+			(-2 * cos) / a0,
+			(type === "peak" ? 1 - alpha / a : 1 - alpha) / a0
+		]
+	}
 	// Open B-flat partials, in concert MIDI pitch. Choose the shortest valve
 	// extension that reaches the note and compensate for natural intonation.
 	const open = [0, 46, 58, 65, 70, 74, 77, 80, 82, 84, 86, 88, 89]
@@ -35,6 +96,11 @@ export default function registerHornProcessor(config) {
 			this.cos = new Float64Array(modes)
 			this.sin = new Float64Array(modes)
 			this.drive = new Float64Array(modes)
+			this.eq = new Float64Array(20)
+			this.eqState = new Float64Array(8)
+			this.mute = "Open"
+			this.muteKey = ""
+			this.muteMix = this.muteTarget = this.muteGain = 0
 			this.phase = 0
 			this.pitch = 58
 			this.gain = 1
@@ -55,6 +121,7 @@ export default function registerHornProcessor(config) {
 		reset() {
 			this.real.fill(0)
 			this.imag.fill(0)
+			this.eqState.fill(0)
 			this.air = this.x = this.y = this.back = this.mean = 0
 			this.low = this.high = this.noise = this.previous = this.age = 0
 			this.active = false
@@ -143,18 +210,30 @@ export default function registerHornProcessor(config) {
 					)
 				: 0
 			this.attack = decay(model.attack * (0.003 + 0.024 * (1 - s.tongue * v.velocity)))
-			this.cutoff = decay(
-				1 /
-					(tau *
-						(s.mute === "Cup"
-							? model.resonance * 0.69
-							: model.resonance * (1 + 2.76 * s.brilliance)))
-			)
-			this.bell = decay(
-				1 /
-					(tau *
-						(model.bell * (s.mute === "Straight" ? 3.46 : s.mute === "Cup" ? 1.59 : 1)))
-			)
+			this.cutoff = decay(1 / (tau * model.resonance * (1 + 2.76 * s.brilliance)))
+			this.bell = decay(1 / (tau * model.bell))
+			this.tuneMute(s.mute in mutes ? s.mute : "Open", model)
+		}
+		// Fade the old mute out before swapping filters so the change does not click.
+		tuneMute(want, model) {
+			const key = want + model.resonance
+			if (key !== this.muteKey && this.muteMix <= 0) {
+				this.muteKey = key
+				this.mute = want
+				this.eqState.fill(0)
+				if (want !== "Open") {
+					const sc = Math.sqrt(model.resonance / 2100)
+					const top = rate * 0.44
+					mutes[want].eq.forEach(([type, hz, q, db, low = 0], i) => {
+						this.eq.set(
+							biquad(type, Math.min(top, Math.max(low, hz * sc)), q, db),
+							i * 5
+						)
+					})
+					this.muteGain = mutes[want].gain
+				}
+			}
+			this.muteTarget = key === this.muteKey && want !== "Open" ? 1 : 0
 		}
 		sample() {
 			const s = this.settings
@@ -183,13 +262,32 @@ export default function registerHornProcessor(config) {
 			this.y = growth * (y * this.lipCos + x * this.lipSin)
 			// Unilateral closure and pressure-dependent jet speed. Narrowing
 			// the opening at high pressure enriches the upper harmonics.
-			const gap = Math.max(0, this.x + 0.24 - p * (0.31 + 0.18 * s.brilliance))
+			// Smooth rectifier (after pms trumpet.rs, MIT/Apache-2.0) so the lip
+			// closure has a rounded knee instead of an aliasing corner.
+			const h = this.x + 0.24 - p * (0.31 + 0.18 * s.brilliance)
+			const gap = 0.5 * (h + Math.sqrt(h * h + soft))
 			// Contact cuts off the jet more abruptly on the closing stroke.
 			const closure =
 				1 -
 				s.profile.edge * (0.22 + 0.58 * p) * Math.tanh(this.y * (2 + 11 * p * s.brilliance))
 			const jetArea = gap * closure * (0.55 + gap * gap * (0.4 + 0.85 * p))
-			const flow = jetArea * Math.sqrt(Math.max(0, p - 0.32 * this.back))
+			const lipFlow = jetArea * Math.sqrt(Math.max(0, p - 0.32 * this.back))
+			// Turbulence scales with the flow that carries it (after pms trumpet.rs,
+			// MIT/Apache-2.0), so it pulses with each pitch cycle, and cannot exceed 70% of it.
+			this.noise += hiss * (noise - this.noise)
+			const limit = 0.7 * lipFlow
+			const flow =
+				lipFlow +
+				Math.max(
+					-limit,
+					Math.min(
+						limit,
+						this.noise *
+							lipFlow *
+							Math.sqrt(lipFlow) *
+							(noiseBase + noiseChiff * s.tongue * Math.exp(-this.age * 130))
+					)
+				)
 			this.mean += dc * (flow - this.mean)
 			const source = flow - this.mean
 			let pressure = 0
@@ -212,11 +310,25 @@ export default function registerHornProcessor(config) {
 					(1 + 8 * s.brilliance) *
 					p
 			this.previous = wave
-			this.noise += hiss * (noise - this.noise)
-			const jet = this.noise * p * (0.009 + 0.11 * s.tongue * Math.exp(-this.age * 130))
-			this.low += this.cutoff * (steep + jet - this.low)
+			this.low += this.cutoff * (steep - this.low)
 			this.high += this.bell * (this.low - this.high)
-			return 0.78 * this.gain * Math.tanh(1.12 * (this.low - this.high))
+			let out = 0.78 * this.gain * Math.tanh(1.12 * (this.low - this.high))
+			if (this.mute !== "Open") {
+				const eq = this.eq
+				const state = this.eqState
+				let wet = out
+				for (let i = 0; i < 4; i++) {
+					const k = i * 5
+					const z = i * 2
+					const y = eq[k] * wet + state[z]
+					state[z] = eq[k + 1] * wet - eq[k + 3] * y + state[z + 1]
+					state[z + 1] = eq[k + 2] * wet - eq[k + 4] * y
+					wet = y
+				}
+				out += this.muteMix * (wet * this.muteGain - out)
+			}
+			this.muteMix += Math.max(-muteFade, Math.min(muteFade, this.muteTarget - this.muteMix))
+			return out
 		}
 		process(_, outputs) {
 			if (this.done) return false

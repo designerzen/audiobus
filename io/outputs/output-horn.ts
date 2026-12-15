@@ -106,7 +106,7 @@ const defaults = {
 }
 type Settings = typeof defaults
 type Options = Partial<Settings> & { audioContext: AudioContext; mixer?: AudioNode }
-const mutes = ["Open", "Straight", "Cup"]
+const mutes = ["Open", "Straight", "Cup", "Harmon"]
 const keys = Object.keys(controls) as (keyof typeof controls)[]
 function sanitise(patch: Partial<Settings>, current: Settings) {
 	const next = { ...current }
