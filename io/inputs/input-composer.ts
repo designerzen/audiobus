@@ -1,8 +1,14 @@
 import NoteInput from "./note-input"
 import { bounded, changed } from "../device-controls"
 import type { AudioBusComposer } from "audiobus-input-composer/component"
-import { COMPOSER_CONTROL_CHANGE } from "audiobus-input-composer"
+import {
+	COMPOSER_CONTROL_CHANGE,
+	COMPOSER_NOTE,
+	COMPOSER_PHRASE,
+	COMPOSER_STATE_CHANGE
+} from "audiobus-input-composer"
 import { EVENT_ERROR } from "../../events/event-constants"
+import { announceComposer } from "./composer-bus"
 
 /**
  * An autonomous composer on the shared transport. The <audiobus-composer> element is both its
@@ -54,6 +60,14 @@ export default class InputComposer extends NoteInput {
 				},
 				{ signal: this.listeners.signal }
 			)
+			// Share the song as it is composed, so outputs can follow phrases and not only notes.
+			for (const type of [COMPOSER_PHRASE, COMPOSER_NOTE, COMPOSER_STATE_CHANGE]) {
+				element.addEventListener(
+					type,
+					(event) => announceComposer(type, this.uuid, (event as CustomEvent).detail),
+					{ signal: this.listeners.signal }
+				)
+			}
 			return (this.composer = element)
 		})().catch((error) => {
 			this.loading = undefined
