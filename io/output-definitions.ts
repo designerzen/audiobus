@@ -14,6 +14,7 @@ import * as OUTPUT_TYPES from "./outputs/output-types.ts"
 import { CLAP_PATCHES } from "../instruments/clap/clap-catalog"
 import { WAM2_INSTRUMENTS, wam2OutputId } from "../wam/registry"
 import { OUTPUT_PREVIEWS } from "./output-previews"
+import { hasDeviceDefinition, deviceDefinition, setDeviceOption } from "./device-definition"
 import { EFFECT_REGISTRY } from "../effects/effect-registry"
 import { IMPULSE_RESPONSE } from "../effects/effect-definitions"
 import type { EffectDefinition } from "../effects/effect-interface"
@@ -27,6 +28,11 @@ export interface OutputDefinition extends DeviceClassification {
 	category: string
 	title?: string
 	attribution?: DeviceAttribution
+	/**
+	 * Where a visualiser opens: "tab" for heavy ones (continuous WebGL or full-frame render loops)
+	 * that would slow a graph node; otherwise "graph". Each device can override it.
+	 */
+	defaultDisplay?: "tab" | "graph"
 }
 
 const effectDefinition = (effect: EffectDefinition): OutputDefinition => ({
@@ -81,6 +87,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		description: "Grow a living tree from notes, chords, velocity and the transport beat",
 		type: "visual",
 		subtype: "visualiser",
+		defaultDisplay: "tab",
 		category: "Visual",
 		icon: "/icons/output-song-tree.svg"
 	},
@@ -534,6 +541,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		id: OUTPUT_TYPES.BUTTERCHURN,
 		type: "visual",
 		subtype: "visualiser",
+		defaultDisplay: "tab",
 		name: "Butterchurn",
 		description: "WebGL music visualiser with animated patterns synced to audio",
 		icon: "/icons/output-butterchurn.svg",
@@ -582,4 +590,42 @@ export function getOutputsByCategory(): Record<string, OutputDefinition[]> {
 	})
 
 	return grouped
+}
+
+function outputDefinitionOf(device: object): OutputDefinition | undefined {
+	if (!hasDeviceDefinition(device)) {
+		return undefined
+	}
+	const { factory, type } = deviceDefinition(device)
+	return factory === "output" && type ? OUTPUT_DEFINITIONS[type] : undefined
+}
+
+/** True for an output whose definition is a visualiser; each can be shown in a tab or in its node. */
+export function isVisualiser(device: object): boolean {
+	return outputDefinitionOf(device)?.subtype === "visualiser"
+}
+
+/** Where a visualiser is shown: its own workspace tab or inside its graph node. */
+export type VisualiserDisplay = "tab" | "graph"
+const DISPLAY_OPTION = "displayIn"
+
+/** The device's own choice if it made one, otherwise its definition's default (graph if none). */
+export function visualiserDisplay(device: object): VisualiserDisplay {
+	if (!hasDeviceDefinition(device)) {
+		return "graph"
+	}
+	const chosen = deviceDefinition(device).options?.[DISPLAY_OPTION]
+	return chosen === "tab" || chosen === "graph"
+		? chosen
+		: (outputDefinitionOf(device)?.defaultDisplay ?? "graph")
+}
+
+/** Saved with the device, so the choice survives reloads and presets. */
+export function setVisualiserDisplay(device: object, display: VisualiserDisplay): void {
+	setDeviceOption(device, DISPLAY_OPTION, display)
+}
+
+/** A visualiser that is shown in its own tab rather than in its graph node. */
+export function opensInTab(device: object): boolean {
+	return isVisualiser(device) && visualiserDisplay(device) === "tab"
 }

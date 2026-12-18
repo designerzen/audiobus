@@ -65,6 +65,19 @@ export function defineDevice<T extends object>(
 	return device
 }
 
+export function hasDeviceDefinition(device: object): boolean {
+	return definitions.has(device)
+}
+
+/** Records a creation option that persists with the device and is passed back when it is restored. */
+export function setDeviceOption(device: object, key: string, value: unknown): void {
+	const definition = definitions.get(device)
+	if (!definition) {
+		throw new Error("Device has no persistence definition; register it as an external device")
+	}
+	definitions.set(device, { ...definition, options: { ...definition.options, [key]: value } })
+}
+
 export function deviceDefinition(device: object): DeviceDefinition {
 	const definition = definitions.get(device)
 	if (!definition) {

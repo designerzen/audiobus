@@ -239,6 +239,12 @@ async function legacyControls(
 }
 
 const installed = new WeakSet<object>()
+const declaring = new WeakSet<object>()
+/** True when the component describes its own controls, so reading them never has to build its GUI. */
+export function hasDeclaredControls(component: object): boolean {
+	installComponentUi(component)
+	return declaring.has(component)
+}
 /** Common capability installation also covers external/legacy devices without inheritance. */
 export function installComponentUi<T extends object>(target: T): T & ComponentUi {
 	const component = target as T & Component
@@ -246,6 +252,9 @@ export function installComponentUi<T extends object>(target: T): T & ComponentUi
 		return component
 	}
 	installed.add(component)
+	if (component.getUiDescriptor || component.fields) {
+		declaring.add(component)
+	}
 	const originalGui = component.createGui,
 		originalDestroy = component.destroyGui
 	const legacyGui = !component.getUiDescriptor && !component.fields && !!originalGui
