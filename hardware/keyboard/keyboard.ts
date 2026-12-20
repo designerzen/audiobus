@@ -7,6 +7,7 @@ import {
 	EVENT_VISIBILITY_CHANGE
 } from "../../events/event-constants.ts"
 import * as Commands from "../../commands/commands"
+import { TEXT_ENTRY, closestComposed, focusedElement } from "./focus-guard"
 import type { KeyboardConfiguration, KeyboardBinding } from "./keyboard-configuration"
 
 export const MAPPING_KEYS_TO_MIDI_NOTES = [
@@ -69,32 +70,6 @@ for (const letter of "abcdefghijklmnopqrstuvwxyz") {
 }
 for (let digit = 0; digit <= 9; digit++) {
 	CODE_TO_QWERTY[`Digit${digit}`] = String(digit)
-}
-
-const TEXT_ENTRY =
-	"textarea, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='combobox'], dialog, [popover]"
-
-/** Like Element.closest, but continues past shadow roots to their hosts. */
-const closestComposed = (element: Element | null, selector: string): Element | null => {
-	let node: Element | null = element
-	while (node) {
-		const match = node.closest(selector)
-		if (match) {
-			return match
-		}
-		const root = node.getRootNode()
-		node = root instanceof ShadowRoot ? root.host : null
-	}
-	return null
-}
-
-/** The focused element, looking inside open shadow roots such as ag-* components. */
-const focusedElement = (): Element | null => {
-	let active = document.activeElement
-	while (active?.shadowRoot?.activeElement) {
-		active = active.shadowRoot.activeElement
-	}
-	return active
 }
 
 const SHORTCUTS: Record<string, KeyboardBinding> = {
@@ -177,7 +152,7 @@ export const addKeyboardDownEvents = (
 				(onInteractive && (!performance || event.key === " " || event.key === "Enter")) ||
 				(closestComposed(target, "input, select") &&
 					(!performance ||
-						!target.matches(
+						!target?.matches(
 							"select, input:is([type='range'], [type='checkbox'], [type='radio'], [type='button'], [type='color'])"
 						)))
 			) {
