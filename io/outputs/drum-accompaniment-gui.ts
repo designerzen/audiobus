@@ -6,6 +6,11 @@ import {
 } from "./drum-accompaniment-settings.ts"
 import { DRUM_COMPRESSOR_PARAMETERS } from "../../effects/drum-compressor.ts"
 import {
+	isPercussionPanningPresetId,
+	PERCUSSION_PANNING_PRESETS
+} from "../../instruments/percussion/percussion-stereo.ts"
+import { gadgetSelect, numberControl } from "../device-controls.ts"
+import {
 	EVENT_CHANGE,
 	EVENT_CLICK,
 	EVENT_INPUT,
@@ -159,6 +164,39 @@ export function createDrumAccompanimentGui(device: OutputDrumAccompaniment): Dru
 		})
 		controls.set(key, input)
 	}
+	const stereo = gadgetSelect(
+		"Stereo kit",
+		PERCUSSION_PANNING_PRESETS.map((preset) => ({
+			name: preset.title,
+			value: preset.id
+		})),
+		device.options.panningPreset,
+		(value) => {
+			if (isPercussionPanningPresetId(value)) {
+				device.configure({ panningPreset: value })
+			}
+		}
+	)
+	advanced.append(stereo.host)
+	const gadgetNumbers = (
+		[
+			["feel", "Groove feel", 0, 1, 0.01],
+			["swing", "Swing", 0, 0.45, 0.01],
+			["snareReverb", "Snare room", 0, 1, 0.01]
+		] as const
+	).map(([key, name, min, max, step]) => {
+		const input = numberControl(
+			advanced,
+			name,
+			device.options[key],
+			min,
+			max,
+			(value) => device.configure({ [key]: value }),
+			step
+		)
+		input.name = key
+		return { key, input }
+	})
 	const compressor = document.createElement("details")
 	const compressorSummary = document.createElement("summary")
 	compressorSummary.textContent = "Compressor"
@@ -215,6 +253,10 @@ export function createDrumAccompanimentGui(device: OutputDrumAccompaniment): Dru
 				)
 			}
 			lastGenre = settings.genre
+		}
+		stereo.set(settings.panningPreset)
+		for (const { key, input } of gadgetNumbers) {
+			input.value = String(settings[key])
 		}
 		for (const [key, control] of controls) {
 			const value = settings[key]

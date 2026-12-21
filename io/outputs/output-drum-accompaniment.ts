@@ -13,6 +13,10 @@ import { DRUM_GROOVES } from "../../timing/drum-patterns.ts"
 import { DrumBreakPlayer } from "../../timing/drum-break-player.ts"
 import { PercussionSynth } from "../../instruments/percussion/percussion-synth.ts"
 import { DRUM_COMPRESSOR_PARAMETERS } from "../../effects/drum-compressor.ts"
+import {
+	isPercussionPanningPresetId,
+	PERCUSSION_PANNING_PRESETS
+} from "../../instruments/percussion/percussion-stereo.ts"
 import { createDrumAccompanimentGui, type DrumAccompanimentGui } from "./drum-accompaniment-gui.ts"
 import {
 	DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS,
@@ -59,7 +63,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 	}
 	getUiDescriptor(): UiDescriptor {
 		const controls: ControlDescriptor[] = Object.entries(this.settings)
-			.filter(([id]) => !["genre", "groove"].includes(id))
+			.filter(([id]) => !["genre", "groove", "panningPreset"].includes(id))
 			.map(([id, value]) => {
 				const compressor =
 					DRUM_COMPRESSOR_PARAMETERS[id as keyof typeof DRUM_COMPRESSOR_PARAMETERS]
@@ -70,7 +74,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 					widget:
 						typeof value === "boolean" ? "toggle" : id === "volume" ? "slider" : "dial",
 					min: compressor?.min ?? 0,
-					max: compressor?.max ?? (id === "tuningNote" ? 127 : 1),
+					max: compressor?.max ?? (id === "tuningNote" ? 127 : id === "swing" ? 0.45 : 1),
 					step: compressor?.step ?? (id === "tuningNote" ? 1 : 0.01),
 					defaultValue:
 						DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS[id as keyof DrumAccompanimentSettings]
@@ -93,6 +97,16 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 				choices: DRUM_GENRES[this.settings.genre].grooves.map((value) => ({
 					label: value,
 					value
+				}))
+			},
+			{
+				id: "panningPreset",
+				label: "Stereo kit",
+				group: "Performance",
+				widget: "select",
+				choices: PERCUSSION_PANNING_PRESETS.map((preset) => ({
+					label: preset.title,
+					value: preset.id
 				}))
 			}
 		)
@@ -140,6 +154,9 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		} else if (!grooves.includes(next.groove)) {
 			next.groove = grooves[0]
 		}
+		if (isPercussionPanningPresetId(patch.panningPreset)) {
+			next.panningPreset = patch.panningPreset
+		}
 		const ranges = {
 			tuningNote: [0, 127],
 			volume: [0, 1],
@@ -148,7 +165,10 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 			density: [0, 1],
 			tension: [0, 1],
 			fillChance: [0, 1],
-			chaos: [0, 1]
+			chaos: [0, 1],
+			swing: [0, 0.45],
+			feel: [0, 1],
+			snareReverb: [0, 1]
 		} as const
 		for (const key of Object.keys(ranges) as (keyof typeof ranges)[]) {
 			const value = patch[key]
@@ -180,6 +200,8 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		this.settings = next
 		this.synth?.setVolume(next.volume)
 		this.synth?.setCompressor(next)
+		this.synth?.setSnareReverb(next.snareReverb)
+		this.synth?.setPanningPreset(next.panningPreset)
 		this.settings.tuningNote = Math.round(this.settings.tuningNote)
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 		if (previous.genre !== next.genre) {

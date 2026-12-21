@@ -1,5 +1,248 @@
 // PhotoSYNTH drum-kit presets, resolved against each voice’s defaults.
 
+export interface KickOptions {
+	name: string
+	velocity: number
+	length: number
+	attack: number
+	decay: number
+	sustain: number
+	release: number
+	pitchDecay: number
+	pitchStartRatio: number
+	pitchEndRatio: number
+	bodyLengthRatio: number
+	bodyGain: number
+	bodySustain: number
+	subGain: number
+	bodyType: OscillatorType
+	subType: OscillatorType
+	triStart: number
+	triEnd: number
+	sineStart: number
+	sineApex: number
+	sineSustain: number
+	sineEnd: number
+}
+
+export const KICK_PRESETS: Readonly<Record<string, KickOptions>> = {
+	kick: {
+		name: "Default Kick",
+		velocity: 1,
+		length: 0.32,
+		attack: 0.002,
+		decay: 0.015,
+		sustain: 0.85,
+		release: 0.14,
+		pitchDecay: 0.065,
+		pitchStartRatio: 1,
+		pitchEndRatio: 1,
+		bodyLengthRatio: 0.42,
+		bodyGain: 0.65,
+		bodySustain: 0.2,
+		subGain: 0.9,
+		bodyType: "triangle",
+		subType: "sine",
+		triStart: 115,
+		triEnd: 46,
+		sineStart: 145,
+		sineApex: 132,
+		sineSustain: 84,
+		sineEnd: 42
+	},
+	kickAcoustic: {
+		name: "Acoustic Bass Drum",
+		velocity: 1,
+		length: 0.46,
+		attack: 0.002,
+		decay: 0.02,
+		sustain: 0.82,
+		release: 0.22,
+		pitchDecay: 0.07,
+		pitchStartRatio: 1,
+		pitchEndRatio: 1,
+		bodyLengthRatio: 0.46,
+		bodyGain: 0.68,
+		bodySustain: 0.22,
+		subGain: 0.88,
+		bodyType: "triangle",
+		subType: "sine",
+		triStart: 92,
+		triEnd: 36,
+		sineStart: 118,
+		sineApex: 108,
+		sineSustain: 72,
+		sineEnd: 42
+	}
+}
+
+export interface SnareOptions {
+	name: string
+	velocity: number
+	length: number
+	bandpassStart: number
+	bandpassEnd: number
+	triStart: number
+	triEnd: number
+	highpassStart: number
+	highpassEnd: number
+	attack: number
+	decay: number
+	noiseLevel: number
+	bodyLevel: number
+	bodyLength: number
+	bodyPitchDecay: number
+	shellLevel: number
+	shellRatio: number
+	shellLength: number
+	shellType: OscillatorType
+	crackLevel: number
+	crackLength: number
+	crackFrequency: number
+	crackEnd: number
+	crackQ: number
+	drive: number
+	crunchMix: number
+	crunchTone: number
+	outputGain: number
+	type: OscillatorType
+}
+
+export const SNARE_PRESETS: Readonly<Record<string, SnareOptions>> = {
+	snare: {
+		name: "Default Snare",
+		velocity: 1,
+		length: 0.34,
+		bandpassStart: 1650,
+		bandpassEnd: 4200,
+		triStart: 195,
+		triEnd: 125,
+		highpassStart: 1150,
+		highpassEnd: 700,
+		attack: 0.002,
+		decay: 0.08,
+		noiseLevel: 0.58,
+		bodyLevel: 0.82,
+		bodyLength: 0.13,
+		bodyPitchDecay: 0.09,
+		shellLevel: 0.28,
+		shellRatio: 1.58,
+		shellLength: 0.08,
+		shellType: "sine",
+		crackLevel: 0.72,
+		crackLength: 0.014,
+		crackFrequency: 3200,
+		crackEnd: 1850,
+		crackQ: 0.75,
+		drive: 1.8,
+		crunchMix: 0.14,
+		crunchTone: 7200,
+		outputGain: 0.68,
+		type: "triangle"
+	},
+	snareElectric: {
+		name: "Electric Snare",
+		velocity: 1.1,
+		length: 0.24,
+		bandpassStart: 2450,
+		bandpassEnd: 6200,
+		triStart: 240,
+		triEnd: 170,
+		highpassStart: 2500,
+		highpassEnd: 1200,
+		attack: 0.001,
+		decay: 0.06,
+		noiseLevel: 0.66,
+		bodyLevel: 0.84,
+		bodyLength: 0.11,
+		bodyPitchDecay: 0.075,
+		shellLevel: 0.3,
+		shellRatio: 1.58,
+		shellLength: 0.07,
+		shellType: "sine",
+		crackLevel: 0.9,
+		crackLength: 0.012,
+		crackFrequency: 3600,
+		crackEnd: 2000,
+		crackQ: 0.75,
+		drive: 3.5,
+		crunchMix: 0.36,
+		crunchTone: 7800,
+		outputGain: 0.7,
+		type: "triangle"
+	}
+}
+
+export interface HatVoiceOptions {
+	name: string
+	length: number
+	fundamental: number
+	ratios: number[]
+	bandpass: number
+	bandpassQ: number
+	highpass: number
+	lowpass: number
+	lowpassEnd?: number
+	attack: number
+	decay: number
+	sustain: number
+	release: number
+	metallicGain: number
+	type: OscillatorType
+}
+
+export const HAT_VOICE_PRESETS: Readonly<Record<string, HatVoiceOptions>> = {
+	hatClosed: {
+		name: "Closed Hi-hat",
+		length: 0.05,
+		fundamental: 40,
+		ratios: [2, 3, 4.16, 5.43, 6.79, 8.21],
+		bandpass: 10000,
+		bandpassQ: 0.7,
+		highpass: 7000,
+		lowpass: 10500,
+		attack: 0.0005,
+		decay: 0.008,
+		sustain: 0.7,
+		release: 0.012,
+		metallicGain: 0.12,
+		type: "square"
+	},
+	hatOpen: {
+		name: "Open Hi-hat",
+		length: 0.24,
+		fundamental: 40,
+		ratios: [2, 3, 4.16, 5.43, 6.79, 8.21],
+		bandpass: 10000,
+		bandpassQ: 0.7,
+		highpass: 7000,
+		lowpass: 11500,
+		lowpassEnd: 8200,
+		attack: 0.0005,
+		decay: 0.05,
+		sustain: 0.85,
+		release: 0.06,
+		metallicGain: 0.12,
+		type: "square"
+	},
+	hatPedal: {
+		name: "Pedal Hi-hat",
+		length: 0.085,
+		fundamental: 40,
+		ratios: [2, 3, 4.16, 5.43, 6.79, 8.21],
+		bandpass: 9200,
+		bandpassQ: 0.75,
+		highpass: 6100,
+		lowpass: 9800,
+		attack: 0.0005,
+		decay: 0.018,
+		sustain: 0.62,
+		release: 0.025,
+		metallicGain: 0.11,
+		type: "square"
+	}
+}
+
 export interface ClackOptions {
 	name: string
 	velocity: number
@@ -626,9 +869,13 @@ export interface JingleOptions {
 	length: number
 	attack: number
 	decay: number
+	waveform?: OscillatorType
 	frequencies: number[]
 	levels: number[]
+	partialDecayRatios?: number[]
+	collisionOffsets?: number[]
 	noiseLevel: number
+	noiseLengthRatio?: number
 	bandpass: number
 	bandpassQ: number
 	highpass: number
@@ -670,16 +917,20 @@ export const JINGLE_PRESETS: Readonly<Record<string, JingleOptions>> = {
 	jingleBell: {
 		name: "Jingle Bell",
 		velocity: 1,
-		length: 0.48,
-		attack: 0.001,
+		length: 0.21,
+		attack: 0.005,
 		decay: 0.08,
-		frequencies: [2480, 3310, 4210, 5630, 7140],
-		levels: [1, 0.76, 0.56, 0.36, 0.2],
-		noiseLevel: 0.08,
-		bandpass: 4900,
-		bandpassQ: 0.8,
-		highpass: 1800,
-		outputGain: 0.22,
+		waveform: "sine",
+		frequencies: [4420, 5380, 6490, 7820, 9450],
+		levels: [0.42, 0.55, 0.5, 0.34, 0.22],
+		partialDecayRatios: [0.85, 1, 0.88, 0.72, 0.56],
+		collisionOffsets: [0, 0.016, 0.034],
+		noiseLevel: 0.26,
+		noiseLengthRatio: 0.48,
+		bandpass: 7400,
+		bandpassQ: 1.4,
+		highpass: 3400,
+		outputGain: 0.06,
 		triggerAt: 0
 	}
 }

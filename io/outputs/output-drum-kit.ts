@@ -9,8 +9,14 @@ import {
 } from "../../events/event-constants.ts"
 import { getAudioDestination } from "../audio-destination.ts"
 import { PercussionSynth } from "../../instruments/percussion/percussion-synth.ts"
+import {
+	DEFAULT_PERCUSSION_PANNING_PRESET,
+	isPercussionPanningPresetId,
+	PERCUSSION_PANNING_PRESETS,
+	type PercussionPanningPresetId
+} from "../../instruments/percussion/percussion-stereo.ts"
 import { GENERAL_MIDI_PERCUSSION_NOTES } from "../../timing/percussion-note-map.ts"
-import { bounded, devicePanel, numberControl } from "../device-controls.ts"
+import { bounded, devicePanel, gadgetSelect, numberControl } from "../device-controls.ts"
 
 const PARTS_BY_NOTE = new Map<number, string>()
 for (const [part, note] of Object.entries(GENERAL_MIDI_PERCUSSION_NOTES)) {
@@ -41,6 +47,8 @@ export interface DrumKitSettings {
 	/** Semitones relative to the kit's original tuning. */
 	tuning: number
 	decay: number
+	snareReverb: number
+	panningPreset: PercussionPanningPresetId
 }
 
 export interface DrumKitOptions extends Partial<DrumKitSettings> {
@@ -55,7 +63,14 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 	readonly uuid = "Output-DrumKit-" + OutputDrumKit.nextId++
 	readonly requiresConnectionControl = false
 	readonly configurationAffectsNoteRouting = false
-	private settings: DrumKitSettings = { volume: 0.55, channel: 0, tuning: 0, decay: 1 }
+	private settings: DrumKitSettings = {
+		volume: 0.55,
+		channel: 0,
+		tuning: 0,
+		decay: 1,
+		snareReverb: 0.18,
+		panningPreset: DEFAULT_PERCUSSION_PANNING_PRESET
+	}
 	private readonly context: AudioContext
 	private readonly synth?: PercussionSynth
 	private readonly percussion: IPercussionOutput
@@ -109,9 +124,15 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 			volume: bounded(patch.volume, this.settings.volume, 0, 1),
 			channel: Math.round(bounded(patch.channel, this.settings.channel, 0, 16)),
 			tuning: bounded(patch.tuning, this.settings.tuning, -24, 24),
-			decay: bounded(patch.decay, this.settings.decay, 0.1, 4)
+			decay: bounded(patch.decay, this.settings.decay, 0.1, 4),
+			snareReverb: bounded(patch.snareReverb, this.settings.snareReverb, 0, 1),
+			panningPreset: isPercussionPanningPresetId(patch.panningPreset)
+				? patch.panningPreset
+				: this.settings.panningPreset
 		}
 		this.synth?.setVolume(this.settings.volume)
+		this.synth?.setSnareReverb(this.settings.snareReverb)
+		this.synth?.setPanningPreset(this.settings.panningPreset)
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 	}
 
@@ -192,7 +213,8 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 			["volume", "Volume", 0, 1, 0.01],
 			["channel", "MIDI channel", 0, 16, 1],
 			["tuning", "Tuning (semitones)", -24, 24, 1],
-			["decay", "Decay", 0.1, 4, 0.1]
+			["decay", "Decay", 0.1, 4, 0.1],
+			["snareReverb", "Snare room", 0, 1, 0.01]
 		] as const
 		const inputs = controls.map(([key, title, min, max, step]) => {
 			const input = numberControl(
@@ -207,12 +229,27 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 			input.name = key
 			return { key, input }
 		})
+		const stereo = gadgetSelect(
+			"Stereo kit",
+			PERCUSSION_PANNING_PRESETS.map((preset) => ({
+				name: preset.title,
+				value: preset.id
+			})),
+			this.settings.panningPreset,
+			(value) => {
+				if (isPercussionPanningPresetId(value)) {
+					this.configure({ panningPreset: value })
+				}
+			}
+		)
+		panel.append(stereo.host)
 		this.addEventListener(
 			EVENT_CONFIGURATION_CHANGED,
 			() => {
 				for (const { key, input } of inputs) {
 					input.value = String(this.settings[key])
 				}
+				stereo.set(this.settings.panningPreset)
 			},
 			{ signal }
 		)

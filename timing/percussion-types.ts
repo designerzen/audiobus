@@ -83,9 +83,24 @@ export interface DrumIntent {
 }
 
 export type DrumGroove = Record<DrumCoreLane, readonly number[]> & {
-	[lane: string]: readonly number[] | DrumGrooveTiming | DrumGroovePerformance | undefined
+	[lane: string]:
+		| readonly number[]
+		| readonly string[]
+		| readonly [number, number]
+		| DrumGrooveTiming
+		| DrumGroovePerformance
+		| Record<string, unknown>
+		| string
+		| number
+		| undefined
 	performance?: DrumGroovePerformance
 	timing?: DrumGrooveTiming
+	stepsPerBar?: number
+	meter?: readonly [number, number]
+	groups?: readonly number[]
+	feel?: string
+	feelOptions?: Record<string, unknown>
+	protectedLanes?: readonly string[]
 }
 
 export interface DrumGrooveTiming {
@@ -104,19 +119,26 @@ export interface DrumSubHit {
 }
 
 export interface DrumParts {
-	[lane: string]: number | boolean | DrumSubHit[]
+	[lane: string]: number | boolean | DrumSubHit[] | Record<string, number> | undefined
 	kick: number
 	snare: number
 	hat: number
 	clap: number
 	hatOpen: boolean
 	events: DrumSubHit[]
+	offsets?: Record<string, number>
+	expressiveOffsets?: Record<string, number>
+	laneDelays?: Readonly<Record<string, number>>
+	quarterDuration?: number
+	feelAmount?: number
+	swingOffset?: number
 }
 
 export interface DrumStepContext {
 	bpm?: number
 	triggerAt?: number
 	stepDuration?: number
+	swing?: number
 }
 
 export interface DrumPerformanceInput {

@@ -2,11 +2,15 @@ import {
 	DEFAULT_DRUM_COMPRESSOR_SETTINGS,
 	type DrumCompressorSettings
 } from "../../effects/drum-compressor.ts"
+import {
+	DEFAULT_PERCUSSION_PANNING_PRESET,
+	type PercussionPanningPresetId
+} from "../../instruments/percussion/percussion-stereo.ts"
 
 export const DRUM_GENRES = {
 	percussion: {
 		title: "Percussion ensembles",
-		grooves: ["percussion-colours", "electronic-percussion"]
+		grooves: ["percussion-colours", "electronic-percussion", "sleigh-ride"]
 	},
 	funk: {
 		title: "Funk & soul",
@@ -29,12 +33,18 @@ export const DRUM_GENRES = {
 			"funky-mule"
 		]
 	},
-	breaks: { title: "Breakbeats", grooves: ["amen", "apache-break", "levee-break"] },
+	breaks: {
+		title: "Breakbeats & hip-hop",
+		grooves: ["amen", "apache-break", "levee-break", "drum-and-bass", "hip-hop"]
+	},
 	electronic: {
 		title: "Electronic & dance",
 		grooves: [
 			"electro",
 			"disco",
+			"disco-house",
+			"synth-pop",
+			"synthwave",
 			"uk-garage",
 			"dubstep",
 			"breakstep",
@@ -47,22 +57,72 @@ export const DRUM_GENRES = {
 		]
 	},
 	latin: {
-		title: "Latin & Brazilian",
+		title: "Latin & Caribbean",
 		grooves: [
 			"samba",
 			"bossa-nova",
 			"salsa-mambo",
 			"son-montuno",
+			"son-clave-3-2",
+			"son-clave-2-3",
 			"cha-cha",
 			"rumba-guaguanco",
 			"cumbia",
 			"latin-electro",
-			"727-latin-box"
+			"727-latin-box",
+			"tango",
+			"argentine-tango",
+			"merengue",
+			"calypso",
+			"soca"
 		]
 	},
-	jazz: { title: "Jazz", grooves: ["jazz-swing"] },
-	rock: { title: "Rock", grooves: ["punk-rock"] },
-	reggae: { title: "Reggae & Afrobeat", grooves: ["reggae", "afrobeat"] },
+	african: {
+		title: "African & Reggae",
+		grooves: [
+			"reggae",
+			"afrobeat",
+			"ewe-bell-12",
+			"highlife",
+			"soukous",
+			"mbalax",
+			"ethio-jazz",
+			"amapiano",
+			"gnawa-inspired",
+			"rai-inspired"
+		]
+	},
+	world: {
+		title: "World & asymmetric",
+		grooves: [
+			"rachenitsa-7-8",
+			"karsilama-9-8",
+			"maqsum",
+			"samai-thaqil",
+			"tintal-16",
+			"bulerias-12",
+			"persian-classical-inspired",
+			"qawwali-inspired",
+			"gamelan-inspired",
+			"japanese-koto-inspired",
+			"chinese-guzheng-inspired",
+			"korean-folk-inspired",
+			"irish-jig-inspired",
+			"klezmer-inspired"
+		]
+	},
+	jazz: { title: "Jazz & blues", grooves: ["jazz-swing", "blues-shuffle"] },
+	classical: {
+		title: "Classical & acoustic",
+		grooves: [
+			"classical-piano",
+			"baroque-counterpoint",
+			"romantic-piano",
+			"ragtime",
+			"bluegrass"
+		]
+	},
+	rock: { title: "Rock", grooves: ["rock", "punk-rock"] },
 	transitions: {
 		title: "Builds & transitions",
 		grooves: [
@@ -88,6 +148,10 @@ export interface DrumAccompanimentSettings extends DrumCompressorSettings {
 	tension: number
 	fillChance: number
 	chaos: number
+	swing: number
+	feel: number
+	snareReverb: number
+	panningPreset: PercussionPanningPresetId
 	rapidPercussion: boolean
 	muteKick: boolean
 	muteSnare: boolean
@@ -107,6 +171,10 @@ export const DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS: Readonly<DrumAccompanimentSett
 	tension: 0.2,
 	fillChance: 0.3,
 	chaos: 0.1,
+	swing: 0,
+	feel: 1,
+	snareReverb: 0.18,
+	panningPreset: DEFAULT_PERCUSSION_PANNING_PRESET,
 	rapidPercussion: false,
 	muteKick: false,
 	muteSnare: false,

@@ -81,13 +81,18 @@ describe("Photosynth percussion routines", () => {
 	})
 
 	it("retains aligned groove lanes and combines different cycle lengths", () => {
+		const metadataKeys = new Set(["meter", "groups", "protectedLanes"])
 		for (const groove of Object.values(DRUM_GROOVES)) {
-			for (const sequence of Object.values(groove)) {
-				if (!Array.isArray(sequence)) {
+			for (const [key, sequence] of Object.entries(groove)) {
+				if (metadataKeys.has(key) || !Array.isArray(sequence)) {
 					continue
 				}
 				expect(sequence).toHaveLength(groove.kick.length)
-				expect(sequence.every((velocity) => velocity >= 0 && velocity <= 255)).toBe(true)
+				expect(
+					(sequence as readonly number[]).every(
+						(velocity) => velocity >= 0 && velocity <= 255
+					)
+				).toBe(true)
 			}
 		}
 		const combined = createCompositeDrumGroove([

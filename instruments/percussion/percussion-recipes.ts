@@ -451,13 +451,20 @@ export class PercussionRecipes {
 		}
 		const jingle = JINGLE_PRESETS[part]
 		if (jingle) {
+			const offsets = jingle.collisionOffsets ?? [0]
 			jingle.frequencies.forEach((frequency, index) => {
+				const decayRatio = jingle.partialDecayRatios?.[index] ?? 1 - index * 0.03
+				const waveform = jingle.waveform ?? (index % 2 ? "square" : "triangle")
+				const delay = offsets[index % offsets.length] * scale
 				play(
-					oscillator(index % 2 ? "square" : "triangle", frequency),
+					oscillator(waveform, frequency),
 					[filter("highpass", jingle.highpass)],
-					jingle.length * scale * (1 - index * 0.03),
+					jingle.length * scale * decayRatio,
 					jingle.outputGain * jingle.levels[index],
-					jingle.attack
+					jingle.attack,
+					0,
+					1,
+					delay
 				)
 			})
 			play(
@@ -466,7 +473,7 @@ export class PercussionRecipes {
 					filter("bandpass", jingle.bandpass, jingle.bandpassQ),
 					filter("highpass", jingle.highpass)
 				],
-				jingle.length * scale,
+				jingle.length * scale * (jingle.noiseLengthRatio ?? 1),
 				jingle.outputGain * jingle.noiseLevel,
 				0
 			)
