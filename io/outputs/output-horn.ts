@@ -94,7 +94,19 @@ export const HORN_MODELS = [
 	},
 	{ name: "Tuba", root: 22, resonance: 670, bell: 92, edge: 0.6, attack: 1.9, slide: 0.012 }
 ]
+export const HORN_STYLES = [
+	"Natural",
+	"Lyrical",
+	"Marcato",
+	"Staccato",
+	"Jazz scoop",
+	"Fall-off",
+	"Swell",
+	"Flutter tongue",
+	"Growl"
+]
 const defaults = {
+	style: "Natural",
 	model: HORN_MODELS[0].name,
 	breath: 0.8,
 	tongue: 0.65,
@@ -110,6 +122,7 @@ const mutes = ["Open", "Straight", "Cup", "Harmon"]
 const keys = Object.keys(controls) as (keyof typeof controls)[]
 function sanitise(patch: Partial<Settings>, current: Settings) {
 	const next = { ...current }
+	if (patch.style && HORN_STYLES.includes(patch.style)) next.style = patch.style
 	if (patch.model && HORN_MODELS.some((m) => m.name === patch.model)) next.model = patch.model
 	for (const key of keys) next[key] = bounded(patch[key], current[key], 0, 1)
 	if (patch.mute && mutes.includes(patch.mute)) next.mute = patch.mute
@@ -262,6 +275,14 @@ export default class OutputHorn extends EventTarget implements IAudioOutput {
 		)
 		gui.append(model.host)
 		this.refreshers.push(() => model.set(this.settings.model))
+		const style = gadgetSelect(
+			"Playing style",
+			HORN_STYLES.map((name) => ({ name, value: name })),
+			this.settings.style,
+			(style) => this.configure({ style })
+		)
+		gui.append(style.host)
+		this.refreshers.push(() => style.set(this.settings.style))
 		const mute = gadgetSelect(
 			"Bell",
 			mutes.map((name) => ({ name, value: name })),

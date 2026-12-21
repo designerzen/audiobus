@@ -127,6 +127,7 @@ export default function registerHornProcessor(config) {
 			this.active = false
 		}
 		event(e) {
+			const previousVoice = this.held[this.held.length - 1]
 			const c = this.channels[e.channel]
 			const same = (n) => n.channel === e.channel && n.number === e.number
 			if (e.type === "cc") {
@@ -158,7 +159,7 @@ export default function registerHornProcessor(config) {
 			} else if (e.type === "on" || e.type === "off") {
 				this.held = this.held.filter((n) => !same(n))
 				if (e.type === "on") {
-					if (!this.held.length) {
+					if (!this.held.length || this.settings.style === "Staccato") {
 						this.pitch = e.number
 						this.age = 0
 						this.x = 0.055
@@ -170,21 +171,79 @@ export default function registerHornProcessor(config) {
 			} else c[e.type] = e.value
 			if (this.held.length) {
 				this.voice = this.held[this.held.length - 1]
+				// Articulate the next note even when the player keeps blowing through a slur.
+				if (this.voice !== previousVoice) this.noteAge = 0
 				this.active = true
-			}
+			} else if (previousVoice) this.releaseAge = 0
 			this.countdown = 0
 		}
 		tune(c, s) {
 			const v = this.voice
 			this.phase = (this.phase + (tau * 5.35 * 16) / rate) % tau
-			const vibrato = (s.vibrato + c.mod) * Math.min(1, this.age * 3) * Math.sin(this.phase)
+			let pressure = 1
+			let attack = 1
+			let slide = s.profile.slide
+			let bend = 0
+			let depth = s.vibrato + c.mod
+			let brightness = s.brilliance
+			this.release = release
+			this.jetScale = 1
+			const t = this.noteAge
+			switch (s.style) {
+				case "Lyrical":
+					attack = 1.8
+					slide *= 1.7
+					depth += 0.28 * Math.min(1, this.age * 2)
+					brightness *= 0.65
+					this.release = decay(0.043)
+					break
+				case "Marcato":
+					attack = 0.42
+					pressure = 0.82 + 0.65 * Math.exp(-t * 16)
+					brightness += 0.3 * Math.exp(-t * 8)
+					break
+				case "Staccato":
+					attack = 0.4
+					pressure = t < 0.105 ? 1 : 0
+					this.release = decay(0.012)
+					break
+				case "Jazz scoop":
+					bend = -1.8 * Math.exp(-t * 19)
+					break
+				case "Fall-off":
+					if (!this.held.length) {
+						bend = -Math.min(12, 48 * this.releaseAge)
+						this.release = decay(0.085)
+					}
+					break
+				case "Swell":
+					pressure =
+						0.3 + 0.8 * Math.sin((Math.min(1, this.age / 0.75) * Math.PI) / 2) ** 2
+					break
+				case "Flutter tongue":
+					pressure = 0.72 + 0.28 * Math.cos(tau * 24 * this.age)
+					attack = 0.22
+					this.release = decay(0.005)
+					break
+				case "Growl": {
+					// A second, drifting vibration modulates the air jet and lip frequency.
+					const vibration = Math.sin(tau * 73 * this.age + Math.sin(tau * 4 * this.age))
+					bend = 0.55 * vibration
+					this.jetScale = 0.8 + 0.2 * vibration
+					brightness += 0.2
+					break
+				}
+			}
+			this.brilliance = Math.min(1, brightness)
+			const vibrato = depth * Math.min(1, this.age * 3) * Math.sin(this.phase)
 			const target =
 				v.number +
 				c.bend +
+				bend +
 				0.24 * vibrato +
 				0.45 * (s.tension - 0.5) -
 				0.19 * Math.exp(-this.age * 75)
-			this.pitch += (target - this.pitch) * (1 - Math.exp(-16 / (rate * s.profile.slide)))
+			this.pitch += (target - this.pitch) * (1 - Math.exp(-16 / (rate * slide)))
 			const hz = Math.min(rate * 0.18, 440 * 2 ** ((this.pitch - 69) / 12))
 			const angle = (tau * hz) / rate
 			this.lipCos = Math.cos(angle)
@@ -205,12 +264,15 @@ export default function registerHornProcessor(config) {
 				? Math.min(
 						1,
 						s.breath *
+							pressure *
 							c.breath *
 							(0.24 + 0.91 * v.velocity + 0.38 * (v.pressure ?? c.pressure))
 					)
 				: 0
-			this.attack = decay(model.attack * (0.003 + 0.024 * (1 - s.tongue * v.velocity)))
-			this.cutoff = decay(1 / (tau * model.resonance * (1 + 2.76 * s.brilliance)))
+			this.attack = decay(
+				attack * model.attack * (0.003 + 0.024 * (1 - s.tongue * v.velocity))
+			)
+			this.cutoff = decay(1 / (tau * model.resonance * (1 + 2.76 * this.brilliance)))
 			this.bell = decay(1 / (tau * model.bell))
 			this.tuneMute(s.mute in mutes ? s.mute : "Open", model)
 		}
@@ -243,10 +305,13 @@ export default function registerHornProcessor(config) {
 				this.countdown = 15
 			}
 			this.age += 1 / rate
+			this.noteAge += 1 / rate
+			if (!this.held.length) this.releaseAge += 1 / rate
 			this.gain += smooth * (c.volume * c.expression - this.gain)
 			this.air +=
-				(this.targetAir - this.air) * (this.targetAir > this.air ? this.attack : release)
-			const p = this.air
+				(this.targetAir - this.air) *
+				(this.targetAir > this.air ? this.attack : this.release)
+			const p = this.air * this.jetScale
 			if (p < 0.00002 && !this.held.length) {
 				this.reset()
 				return 0
@@ -264,12 +329,14 @@ export default function registerHornProcessor(config) {
 			// the opening at high pressure enriches the upper harmonics.
 			// Smooth rectifier (after pms trumpet.rs, MIT/Apache-2.0) so the lip
 			// closure has a rounded knee instead of an aliasing corner.
-			const h = this.x + 0.24 - p * (0.31 + 0.18 * s.brilliance)
+			const h = this.x + 0.24 - p * (0.31 + 0.18 * this.brilliance)
 			const gap = 0.5 * (h + Math.sqrt(h * h + soft))
 			// Contact cuts off the jet more abruptly on the closing stroke.
 			const closure =
 				1 -
-				s.profile.edge * (0.22 + 0.58 * p) * Math.tanh(this.y * (2 + 11 * p * s.brilliance))
+				s.profile.edge *
+					(0.22 + 0.58 * p) *
+					Math.tanh(this.y * (2 + 11 * p * this.brilliance))
 			const jetArea = gap * closure * (0.55 + gap * gap * (0.4 + 0.85 * p))
 			const lipFlow = jetArea * Math.sqrt(Math.max(0, p - 0.32 * this.back))
 			// Turbulence scales with the flow that carries it (after pms trumpet.rs,
@@ -307,7 +374,7 @@ export default function registerHornProcessor(config) {
 					wave *
 					(rate / 48000) *
 					s.profile.edge *
-					(1 + 8 * s.brilliance) *
+					(1 + 8 * this.brilliance) *
 					p
 			this.previous = wave
 			this.low += this.cutoff * (steep - this.low)
