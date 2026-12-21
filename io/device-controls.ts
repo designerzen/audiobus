@@ -62,6 +62,10 @@ export const loadInputGadget = async (): Promise<void> => {
 		await import("accessible-gadgets/src/components/input")
 	}
 }
+/** A popover is not form-associated, and its panel stays hidden until defined, so it always loads. */
+export const loadPopoverGadget = async (): Promise<void> => {
+	await import("accessible-gadgets/src/components/popover")
+}
 
 /** One option of an accessible-gadgets select, built the way `gadgetSelect` builds its own. */
 export function gadgetSelectItem(value: string, name: string): HTMLElement {
