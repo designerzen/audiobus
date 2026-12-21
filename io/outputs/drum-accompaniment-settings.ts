@@ -9,8 +9,31 @@ import {
 
 export const DRUM_GENRES = {
 	percussion: {
-		title: "Percussion ensembles",
-		grooves: ["percussion-colours", "electronic-percussion", "sleigh-ride"]
+		title: "World, acoustic & percussion",
+		grooves: [
+			"percussion-colours",
+			"electronic-percussion",
+			"sleigh-ride",
+			"rachenitsa-7-8",
+			"karsilama-9-8",
+			"maqsum",
+			"samai-thaqil",
+			"tintal-16",
+			"bulerias-12",
+			"persian-classical-inspired",
+			"qawwali-inspired",
+			"gamelan-inspired",
+			"japanese-koto-inspired",
+			"chinese-guzheng-inspired",
+			"korean-folk-inspired",
+			"irish-jig-inspired",
+			"klezmer-inspired",
+			"classical-piano",
+			"baroque-counterpoint",
+			"romantic-piano",
+			"ragtime",
+			"bluegrass"
+		]
 	},
 	funk: {
 		title: "Funk & soul",
@@ -77,8 +100,8 @@ export const DRUM_GENRES = {
 			"soca"
 		]
 	},
-	african: {
-		title: "African & Reggae",
+	reggae: {
+		title: "Reggae & African",
 		grooves: [
 			"reggae",
 			"afrobeat",
@@ -92,36 +115,7 @@ export const DRUM_GENRES = {
 			"rai-inspired"
 		]
 	},
-	world: {
-		title: "World & asymmetric",
-		grooves: [
-			"rachenitsa-7-8",
-			"karsilama-9-8",
-			"maqsum",
-			"samai-thaqil",
-			"tintal-16",
-			"bulerias-12",
-			"persian-classical-inspired",
-			"qawwali-inspired",
-			"gamelan-inspired",
-			"japanese-koto-inspired",
-			"chinese-guzheng-inspired",
-			"korean-folk-inspired",
-			"irish-jig-inspired",
-			"klezmer-inspired"
-		]
-	},
 	jazz: { title: "Jazz & blues", grooves: ["jazz-swing", "blues-shuffle"] },
-	classical: {
-		title: "Classical & acoustic",
-		grooves: [
-			"classical-piano",
-			"baroque-counterpoint",
-			"romantic-piano",
-			"ragtime",
-			"bluegrass"
-		]
-	},
 	rock: { title: "Rock", grooves: ["rock", "punk-rock"] },
 	transitions: {
 		title: "Builds & transitions",
