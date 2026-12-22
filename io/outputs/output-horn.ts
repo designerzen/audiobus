@@ -25,75 +25,213 @@ const controls = {
 	vibrato: "Vibrato",
 	volume: "Volume"
 }
-// Estimated model parameters. Root is the open fundamental in concert MIDI,
-// resonance and bell are in Hz, slide sets the legato time constant in seconds.
-export const HORN_MODELS = [
-	{ name: "Trumpet", root: 46, resonance: 2100, bell: 390, edge: 1, attack: 1, slide: 0.005 },
+interface HornModel {
+	name: string
+	root: number
+	resonance: number
+	attack: number
+	slide: number
+	front: number
+	growth: number
+	smoothing: number
+	snap: number
+	direct: number
+	level: number
+	dynamics: number
+	radiation: ["hp" | "peak" | "lp", number, number, number][]
+}
+// Root is the open fundamental in concert MIDI, resonance is the bore loss corner in Hz and
+// slide sets the legato time constant in seconds. The source and bell radiation values were
+// fitted to the University of Iowa anechoic recordings at pp, mf and ff for Trumpet, French
+// Horn, Trombone, Bass Trombone and Tuba. The other four are scaled from their nearest relative.
+// - front: bandwidth in Hz of the pressure front at full breath, and growth its exponent on breath
+// - smoothing: corner of the bore's wall losses, as a multiple of front
+// - snap: how completely the lips shut, and direct the share of lip flow heard past the bore
+// - level and dynamics: output gain, and its exponent on breath
+// - radiation: bell filter sections as [type, Hz, Q, dB]
+export const HORN_MODELS: HornModel[] = [
+	{
+		name: "Trumpet",
+		root: 46,
+		resonance: 2100,
+		attack: 1.6,
+		slide: 0.005,
+		front: 15800,
+		growth: 3.03,
+		smoothing: 11.1,
+		snap: 0.91,
+		direct: 4,
+		level: 0.155,
+		dynamics: 0.22,
+		radiation: [
+			["hp", 1192, 1.68, 0],
+			["peak", 783, 2.73, -1.83],
+			["peak", 4943, 0.993, 3.15],
+			["lp", 2474, 0.966, 0]
+		]
+	},
 	{
 		name: "Cornet",
 		root: 46,
 		resonance: 1610,
-		bell: 315,
-		edge: 0.72,
-		attack: 1.15,
-		slide: 0.006
+		attack: 1.7,
+		slide: 0.006,
+		front: 11400,
+		growth: 3.03,
+		smoothing: 11.1,
+		snap: 0.91,
+		direct: 4,
+		level: 0.13,
+		dynamics: 0.15,
+		radiation: [
+			["hp", 1049, 1.68, 0],
+			["peak", 689, 2.73, -1.83],
+			["peak", 4350, 0.993, 3.15],
+			["lp", 2177, 0.966, 0]
+		]
 	},
 	{
 		name: "Flugelhorn",
 		root: 46,
 		resonance: 1120,
-		bell: 235,
-		edge: 0.48,
-		attack: 1.4,
-		slide: 0.008
+		attack: 2,
+		slide: 0.008,
+		front: 6630,
+		growth: 3.03,
+		smoothing: 11.1,
+		snap: 0.91,
+		direct: 4,
+		level: 0.121,
+		dynamics: 0.2,
+		radiation: [
+			["hp", 810, 1.68, 0],
+			["peak", 533, 2.73, -1.83],
+			["peak", 3361, 0.993, 3.15],
+			["lp", 1683, 0.966, 0]
+		]
 	},
 	{
 		name: "Piccolo Trumpet",
 		root: 58,
 		resonance: 3200,
-		bell: 630,
-		edge: 1.15,
-		attack: 0.8,
-		slide: 0.004
+		attack: 1.2,
+		slide: 0.004,
+		front: 17400,
+		growth: 3.03,
+		smoothing: 11.1,
+		snap: 0.91,
+		direct: 4,
+		level: 0.185,
+		dynamics: 0.35,
+		radiation: [
+			["hp", 1549, 1.68, 0],
+			["peak", 1018, 2.73, -1.83],
+			["peak", 6426, 0.993, 3.15],
+			["lp", 3217, 0.966, 0]
+		]
 	},
 	{
 		name: "French Horn",
 		root: 29,
 		resonance: 950,
-		bell: 180,
-		edge: 0.4,
-		attack: 1.7,
-		slide: 0.009
+		attack: 2.1,
+		slide: 0.009,
+		front: 3970,
+		growth: 3.21,
+		smoothing: 12,
+		snap: 0.8,
+		direct: 1.3,
+		level: 0.297,
+		dynamics: -0.023,
+		radiation: [
+			["hp", 596, 1.65, 0],
+			["peak", 303, 1.01, 6.31],
+			["peak", 3803, 1.36, -9.51],
+			["lp", 18206, 0.485, 0]
+		]
 	},
 	{
 		name: "Trombone",
 		root: 34,
 		resonance: 1450,
-		bell: 215,
-		edge: 0.93,
-		attack: 1.2,
-		slide: 0.035
+		attack: 2.4,
+		slide: 0.035,
+		front: 8220,
+		growth: 4,
+		smoothing: 2.9,
+		snap: 0.76,
+		direct: 2.61,
+		level: 0.332,
+		dynamics: -0.78,
+		radiation: [
+			["hp", 861, 0.852, 0],
+			["peak", 1804, 0.703, 1.16],
+			["peak", 5358, 0.464, -4.35],
+			["lp", 13293, 0.632, 0]
+		]
 	},
 	{
 		name: "Bass Trombone",
 		root: 34,
 		resonance: 1120,
-		bell: 150,
-		edge: 0.82,
-		attack: 1.4,
-		slide: 0.04
+		attack: 2.8,
+		slide: 0.04,
+		front: 7850,
+		growth: 4.47,
+		smoothing: 3.28,
+		snap: 0.61,
+		direct: 3.86,
+		level: 0.225,
+		dynamics: -0.88,
+		radiation: [
+			["hp", 766, 1.07, 0],
+			["peak", 1103, 1.09, 1.56],
+			["peak", 927, 2.07, -3.45],
+			["lp", 12521, 0.852, 0]
+		]
 	},
 	{
 		name: "Euphonium",
 		root: 34,
 		resonance: 920,
-		bell: 145,
-		edge: 0.52,
-		attack: 1.5,
-		slide: 0.008
+		attack: 2.6,
+		slide: 0.008,
+		front: 2480,
+		growth: 2.99,
+		smoothing: 1.74,
+		snap: 0.5,
+		direct: 1.33,
+		level: 1.04,
+		dynamics: -0.99,
+		radiation: [
+			["hp", 1677, 1.28, 0],
+			["peak", 599, 0.401, 10.2],
+			["peak", 1943, 0.922, -9.28],
+			["lp", 3878, 1.1, 0]
+		]
 	},
-	{ name: "Tuba", root: 22, resonance: 670, bell: 92, edge: 0.6, attack: 1.9, slide: 0.012 }
+	{
+		name: "Tuba",
+		root: 22,
+		resonance: 670,
+		attack: 3,
+		slide: 0.012,
+		front: 1550,
+		growth: 2.99,
+		smoothing: 1.74,
+		snap: 0.5,
+		direct: 1.33,
+		level: 1.54,
+		dynamics: -1.1,
+		radiation: [
+			["hp", 1198, 1.28, 0],
+			["peak", 428, 0.401, 10.2],
+			["peak", 1388, 0.922, -9.28],
+			["lp", 2770, 1.1, 0]
+		]
+	}
 ]
+
 export const HORN_STYLES = [
 	"Natural",
 	"Lyrical",

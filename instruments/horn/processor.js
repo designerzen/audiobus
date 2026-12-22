@@ -20,7 +20,7 @@ export default function registerHornProcessor(config) {
 	// at closure and is within 0.3% of the hard cutoff once 0.1 past it.
 	const soft = 4e-4
 	// Breath turbulence level at unit flow^1.5, plus extra during the tongue attack.
-	const noiseBase = 0.009
+	const noiseBase = 0.02
 	const noiseChiff = 0.11
 	const muteFade = 1 / (0.02 * rate)
 	// Mute radiation EQ, after pms trumpet.rs (MIT/Apache-2.0). Sections are
@@ -77,6 +77,28 @@ export default function registerHornProcessor(config) {
 			(type === "peak" ? 1 - alpha / a : 1 - alpha) / a0
 		]
 	}
+	// Run one sample through four cascaded biquads (transposed direct form II).
+	function cascade(eq, state, x) {
+		for (let i = 0; i < 4; i++) {
+			const k = i * 5
+			const z = i * 2
+			const y = eq[k] * x + state[z]
+			state[z] = eq[k + 1] * x - eq[k + 3] * y + state[z + 1]
+			state[z + 1] = eq[k + 2] * x - eq[k + 4] * y
+			x = y
+		}
+		return x
+	}
+	// A player's slow, random drift: smoothed noise with unit standard deviation.
+	function drift(seconds) {
+		const step = 16 / (rate * seconds)
+		const scale = Math.sqrt((3 * (2 - step)) / step)
+		let value = 0
+		return () => {
+			value += step * (Math.random() * 2 - 1 - value)
+			return value * scale
+		}
+	}
 	// Open B-flat partials, in concert MIDI pitch. Choose the shortest valve
 	// extension that reaches the note and compensate for natural intonation.
 	const open = [0, 46, 58, 65, 70, 74, 77, 80, 82, 84, 86, 88, 89]
@@ -98,6 +120,10 @@ export default function registerHornProcessor(config) {
 			this.drive = new Float64Array(modes)
 			this.eq = new Float64Array(20)
 			this.eqState = new Float64Array(8)
+			this.bell = new Float64Array(20)
+			this.bellState = new Float64Array(8)
+			this.pitchDrift = drift(0.07)
+			this.airDrift = drift(0.04)
 			this.mute = "Open"
 			this.muteKey = ""
 			this.muteMix = this.muteTarget = this.muteGain = 0
@@ -106,8 +132,15 @@ export default function registerHornProcessor(config) {
 			this.gain = 1
 			this.reset()
 			this.port.onmessage = ({ data }) => {
-				if (data.type === "settings") this.settings = data.value
-				else if (data.type === "destroy" || data.type === "panic") {
+				if (data.type === "settings") {
+					this.settings = data.value
+					// Brilliance also opens the bell's top end, by up to about an octave each way.
+					const air = 2 ** (2 * (data.value.brilliance - 0.55))
+					data.value.profile.radiation.forEach(([type, hz, q, db], i) => {
+						const corner = Math.min(rate * 0.44, type === "lp" ? hz * air : hz)
+						this.bell.set(biquad(type, corner, q, db), i * 5)
+					})
+				} else if (data.type === "destroy" || data.type === "panic") {
 					this.queue.length = this.held.length = 0
 					this.reset()
 					this.done = data.type === "destroy"
@@ -122,8 +155,9 @@ export default function registerHornProcessor(config) {
 			this.real.fill(0)
 			this.imag.fill(0)
 			this.eqState.fill(0)
+			this.bellState.fill(0)
 			this.air = this.x = this.y = this.back = this.mean = 0
-			this.low = this.high = this.noise = this.previous = this.age = 0
+			this.noise = this.front = this.age = 0
 			this.active = false
 		}
 		event(e) {
@@ -179,10 +213,11 @@ export default function registerHornProcessor(config) {
 		}
 		tune(c, s) {
 			const v = this.voice
+			const model = s.profile
 			this.phase = (this.phase + (tau * 5.35 * 16) / rate) % tau
 			let pressure = 1
 			let attack = 1
-			let slide = s.profile.slide
+			let slide = model.slide
 			let bend = 0
 			let depth = s.vibrato + c.mod
 			let brightness = s.brilliance
@@ -244,11 +279,15 @@ export default function registerHornProcessor(config) {
 				0.45 * (s.tension - 0.5) -
 				0.19 * Math.exp(-this.age * 75)
 			this.pitch += (target - this.pitch) * (1 - Math.exp(-16 / (rate * slide)))
-			const hz = Math.min(rate * 0.18, 440 * 2 ** ((this.pitch - 69) / 12))
-			const angle = (tau * hz) / rate
+			// Low notes wander furthest, as the lips have more mass to steady.
+			const wander =
+				0.013 * (1 + 2 ** ((model.root + 6 - this.pitch) / 6)) * this.pitchDrift()
+			const hz = Math.min(rate * 0.18, 440 * 2 ** ((this.pitch + wander - 69) / 12))
+			// The bore pulls the lips about half a hertz sharp, less so on higher partials.
+			const pull = 0.52 * Math.exp((-0.17 * hz) / (440 * 2 ** ((model.root - 69) / 12)))
+			const angle = (tau * (hz - pull)) / rate
 			this.lipCos = Math.cos(angle)
 			this.lipSin = Math.sin(angle)
-			const model = s.profile
 			const selected = partial(v.number + 46 - model.root)
 			// Approximate input impedance as parallel damped modes. Each complex
 			// pole has unit peak response, with increasing loss up the bore.
@@ -272,8 +311,18 @@ export default function registerHornProcessor(config) {
 			this.attack = decay(
 				attack * model.attack * (0.003 + 0.024 * (1 - s.tongue * v.velocity))
 			)
-			this.cutoff = decay(1 / (tau * model.resonance * (1 + 2.76 * this.brilliance)))
-			this.bell = decay(1 / (tau * model.bell))
+			// Blowing harder steepens the pressure front travelling down the bore, so its
+			// bandwidth in Hz grows with level. Dividing by pitch turns that into the
+			// closing speed of the lip pulse within each cycle.
+			const p = Math.max(0.05, this.air * this.jetScale)
+			const front = Math.min(
+				8000,
+				model.front * p ** model.growth * 2 ** (2.5 * (this.brilliance - 0.55))
+			)
+			this.closing = front / (hz * Math.sqrt(Math.max(0.03, 1.05 * p - 0.021)))
+			this.cutoff = decay(1 / (tau * front * model.smoothing))
+			this.level =
+				model.level * Math.max(0.25, p) ** model.dynamics * (1 + 0.025 * this.airDrift())
 			this.tuneMute(s.mute in mutes ? s.mute : "Open", model)
 		}
 		// Fade the old mute out before swapping filters so the change does not click.
@@ -331,12 +380,8 @@ export default function registerHornProcessor(config) {
 			// closure has a rounded knee instead of an aliasing corner.
 			const h = this.x + 0.24 - p * (0.31 + 0.18 * this.brilliance)
 			const gap = 0.5 * (h + Math.sqrt(h * h + soft))
-			// Contact cuts off the jet more abruptly on the closing stroke.
-			const closure =
-				1 -
-				s.profile.edge *
-					(0.22 + 0.58 * p) *
-					Math.tanh(this.y * (2 + 11 * p * this.brilliance))
+			// The lips snap shut from their widest point, once per cycle.
+			const closure = 1 - s.profile.snap * Math.tanh(this.y * this.closing)
 			const jetArea = gap * closure * (0.55 + gap * gap * (0.4 + 0.85 * p))
 			const lipFlow = jetArea * Math.sqrt(Math.max(0, p - 0.32 * this.back))
 			// Turbulence scales with the flow that carries it (after pms trumpet.rs,
@@ -366,32 +411,15 @@ export default function registerHornProcessor(config) {
 				pressure += this.real[j]
 			}
 			this.back = Math.tanh(pressure)
-			// Approximate wave steepening with a level-dependent time advance.
-			const wave = this.back + 0.68 * source
-			const steep =
-				wave +
-				(wave - this.previous) *
-					wave *
-					(rate / 48000) *
-					s.profile.edge *
-					(1 + 8 * this.brilliance) *
-					p
-			this.previous = wave
-			this.low += this.cutoff * (steep - this.low)
-			this.high += this.bell * (this.low - this.high)
-			let out = 0.78 * this.gain * Math.tanh(1.12 * (this.low - this.high))
+			// The bell reflects low frequencies and radiates the rest, so the bore's strong
+			// fundamental is heard far less than the formant near the bell cutoff.
+			const wave = this.back + s.profile.direct * source
+			this.front += this.cutoff * (wave - this.front)
+			let out =
+				0.9 *
+				Math.tanh(this.level * this.gain * cascade(this.bell, this.bellState, this.front))
 			if (this.mute !== "Open") {
-				const eq = this.eq
-				const state = this.eqState
-				let wet = out
-				for (let i = 0; i < 4; i++) {
-					const k = i * 5
-					const z = i * 2
-					const y = eq[k] * wet + state[z]
-					state[z] = eq[k + 1] * wet - eq[k + 3] * y + state[z + 1]
-					state[z + 1] = eq[k + 2] * wet - eq[k + 4] * y
-					wet = y
-				}
+				const wet = cascade(this.eq, this.eqState, out)
 				out += this.muteMix * (wet * this.muteGain - out)
 			}
 			this.muteMix += Math.max(-muteFade, Math.min(muteFade, this.muteTarget - this.muteMix))
