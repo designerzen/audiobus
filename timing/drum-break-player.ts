@@ -133,6 +133,8 @@ export class DrumBreakPlayer {
 		}
 
 		const hits: PercussionHit[] = []
+		const bar = Math.floor(tick.step / grid.stepsPerBar)
+		const phrase = Math.floor(bar / 4)
 		const muted = (part: string) =>
 			(part === "kick" && settings.muteKick) ||
 			(part === "snare" && settings.muteSnare) ||
@@ -174,8 +176,24 @@ export class DrumBreakPlayer {
 				!feel.strong[stepInBar] &&
 				stepInBar % 4 === 3 &&
 				settings.tension > 0.35
+			// Style-appropriate bar-4 phrase colour replaces a non-accent snare stroke.
+			let resolvedPart = part
+			if (
+				part === "snare" &&
+				feelAmount > 0 &&
+				bar % 4 === 3 &&
+				feel.colours.length > 0 &&
+				!protectedLanes.has("snare") &&
+				!feel.strong[stepInBar] &&
+				velocity < 180
+			) {
+				const colour = feel.colours[phrase % feel.colours.length]
+				if (!groove[colour]) {
+					resolvedPart = colour
+				}
+			}
 			hits.push({
-				part,
+				part: resolvedPart,
 				velocity: Math.min(1, (velocity / 255) * (0.5 + settings.energy * 0.5) * accent),
 				triggerAt,
 				...(open ? { open: true } : {}),
@@ -184,7 +202,6 @@ export class DrumBreakPlayer {
 		}
 
 		const busy = Math.max(0, this.activity - 0.5) * 2 * settings.activityResponse
-		const bar = Math.floor(tick.step / grid.stepsPerBar)
 		const variationBar = ((bar * 37) % 100) / 100 < settings.fillChance * busy
 		const fillWindowStart = Math.max(
 			0,

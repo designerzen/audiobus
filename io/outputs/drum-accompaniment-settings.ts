@@ -6,6 +6,10 @@ import {
 	DEFAULT_PERCUSSION_PANNING_PRESET,
 	type PercussionPanningPresetId
 } from "../../instruments/percussion/percussion-stereo.ts"
+import {
+	DEFAULT_DRUM_KIT_PRESET,
+	type DrumKitPresetId
+} from "../../instruments/percussion/percussion-presets.ts"
 
 export const DRUM_GENRES = {
 	percussion: {
@@ -146,6 +150,7 @@ export interface DrumAccompanimentSettings extends DrumCompressorSettings {
 	feel: number
 	snareReverb: number
 	panningPreset: PercussionPanningPresetId
+	kitPreset: DrumKitPresetId
 	rapidPercussion: boolean
 	muteKick: boolean
 	muteSnare: boolean
@@ -169,6 +174,7 @@ export const DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS: Readonly<DrumAccompanimentSett
 	feel: 1,
 	snareReverb: 0.18,
 	panningPreset: DEFAULT_PERCUSSION_PANNING_PRESET,
+	kitPreset: DEFAULT_DRUM_KIT_PRESET,
 	rapidPercussion: false,
 	muteKick: false,
 	muteSnare: false,

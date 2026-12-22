@@ -17,6 +17,10 @@ import {
 	isPercussionPanningPresetId,
 	PERCUSSION_PANNING_PRESETS
 } from "../../instruments/percussion/percussion-stereo.ts"
+import {
+	DRUM_KIT_PRESETS,
+	isDrumKitPresetId
+} from "../../instruments/percussion/percussion-presets.ts"
 import { createDrumAccompanimentGui, type DrumAccompanimentGui } from "./drum-accompaniment-gui.ts"
 import {
 	DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS,
@@ -63,7 +67,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 	}
 	getUiDescriptor(): UiDescriptor {
 		const controls: ControlDescriptor[] = Object.entries(this.settings)
-			.filter(([id]) => !["genre", "groove", "panningPreset"].includes(id))
+			.filter(([id]) => !["genre", "groove", "panningPreset", "kitPreset"].includes(id))
 			.map(([id, value]) => {
 				const compressor =
 					DRUM_COMPRESSOR_PARAMETERS[id as keyof typeof DRUM_COMPRESSOR_PARAMETERS]
@@ -97,6 +101,16 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 				choices: DRUM_GENRES[this.settings.genre].grooves.map((value) => ({
 					label: value,
 					value
+				}))
+			},
+			{
+				id: "kitPreset",
+				label: "Kit character",
+				group: "Performance",
+				widget: "select",
+				choices: DRUM_KIT_PRESETS.map((preset) => ({
+					label: preset.title,
+					value: preset.id
 				}))
 			},
 			{
@@ -157,6 +171,9 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		if (isPercussionPanningPresetId(patch.panningPreset)) {
 			next.panningPreset = patch.panningPreset
 		}
+		if (isDrumKitPresetId(patch.kitPreset)) {
+			next.kitPreset = patch.kitPreset
+		}
 		const ranges = {
 			tuningNote: [0, 127],
 			volume: [0, 1],
@@ -202,6 +219,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		this.synth?.setCompressor(next)
 		this.synth?.setSnareReverb(next.snareReverb)
 		this.synth?.setPanningPreset(next.panningPreset)
+		this.synth?.setKitPreset(next.kitPreset)
 		this.settings.tuningNote = Math.round(this.settings.tuningNote)
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 		if (previous.genre !== next.genre) {

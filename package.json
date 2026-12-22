@@ -83,6 +83,7 @@
 		"abcjs": "6.7.3",
 		"accessible-gadgets": "github:designerzen/accessible-gadgets",
 		"audiobus-input-composer": "git+https://github.com/designerzen/audiobus-input-composer.git#main",
+		"audiobus-output-percussion": "git+https://github.com/designerzen/audiobus-output-percussion.git#main",
 		"audiobus-protocol": "git+https://github.com/designerzen/audiobus-protocol.git#main",
 		"butterchurn": "^2.6.7",
 		"butterchurn-presets": "^2.4.7",
