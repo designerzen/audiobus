@@ -13,6 +13,7 @@ import {
 } from "../../events/event-constants"
 import { GamePadManager, COMMANDS, GAME_PAD_DISCONNECTED } from "../../hardware/gamepad/gamepad"
 import { notifyControls, notifyControlSchema } from "../component-ui"
+import { OPEN_DIALOG } from "control-surface/dialog"
 import type { ControlValue, UiDescriptor } from "control-surface/types"
 
 let gamepads: GamePadManager | undefined
@@ -65,7 +66,7 @@ export default class InputChannelTrigger extends AbstractInput {
 						event.metaKey ||
 						!this.options.key ||
 						event.key.toLowerCase() !== this.options.key ||
-						document.querySelector("dialog[open]") ||
+						document.querySelector(OPEN_DIALOG) ||
 						(event.target instanceof HTMLElement &&
 							(event.target.isContentEditable ||
 								event.target.closest("input,textarea,select,[role=textbox]")))

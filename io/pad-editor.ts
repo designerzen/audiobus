@@ -1,14 +1,24 @@
-import { EVENT_CLICK, EVENT_CLOSE, EVENT_SUBMIT } from "../events/event-constants"
+import {
+	closeDialog,
+	createDialogGadget,
+	dialogCloser,
+	onDialogClose,
+	openDialog
+} from "control-surface/dialog"
+import { EVENT_SUBMIT } from "../events/event-constants"
 import { gadgetInput } from "./device-controls"
 import type { PadBinding } from "./pad-bindings"
 
 /** Cosmo-style per-pad editing, shared by both pad inputs. */
 export function createPadEditor() {
-	let dialog: HTMLDialogElement | undefined
+	let dialog: HTMLElement | undefined
 	const close = () => {
-		dialog?.close()
-		dialog?.remove()
+		const current = dialog
 		dialog = undefined
+		if (current) {
+			closeDialog(current)
+			current.remove()
+		}
 	}
 	return {
 		close,
@@ -19,14 +29,14 @@ export function createPadEditor() {
 			save: (value: PadBinding) => void
 		) {
 			close()
-			const previous = document.activeElement as HTMLElement | null
-			dialog = document.createElement("dialog")
-			const form = document.createElement("form"),
-				title = document.createElement("h2")
-			title.id = `pad-editor-${crypto.randomUUID()}`
-			title.textContent = `Edit pad ${index + 1}`
-			dialog.setAttribute("aria-labelledby", title.id)
-			form.style.cssText = "display:grid;gap:1rem;min-width:min(22rem,75vw)"
+			const gadget = createDialogGadget({
+				title: `Edit pad ${index + 1}`,
+				closeOnOutsidePress: false
+			})
+			dialog = gadget.host
+			const form = document.createElement("form")
+			form.id = `pad-editor-${crypto.randomUUID()}`
+			form.style.cssText = "display:grid;gap:1rem"
 			const label = gadgetInput("Label"),
 				trigger = gadgetInput("Number key (0–9, or blank for deck only)"),
 				notes = gadgetInput("MIDI notes (comma separated)")
@@ -37,14 +47,12 @@ export function createPadEditor() {
 			notes.control.value = binding.notes.join(", ")
 			const status = document.createElement("p")
 			status.setAttribute("role", "alert")
-			const confirm = document.createElement("button"),
-				cancel = document.createElement("button")
+			const confirm = document.createElement("button")
 			confirm.type = "submit"
+			confirm.setAttribute("form", form.id)
 			confirm.textContent = "Save"
-			cancel.type = "button"
-			cancel.textContent = "Cancel"
-			cancel.addEventListener(EVENT_CLICK, close)
-			form.append(title, label.host, trigger.host, notes.host, status, confirm, cancel)
+			form.append(label.host, trigger.host, notes.host, status)
+			gadget.addActions(confirm, dialogCloser("Cancel"))
 			form.addEventListener(EVENT_SUBMIT, (event) => {
 				event.preventDefault()
 				const key = trigger.control.value.trim(),
@@ -69,22 +77,20 @@ export function createPadEditor() {
 				})
 				close()
 			})
-			const current = dialog
-			current.addEventListener(
-				EVENT_CLOSE,
+			const current = gadget.host
+			onDialogClose(
+				current,
 				() => {
 					current.remove()
 					if (dialog === current) {
 						dialog = undefined
 					}
-					previous?.focus()
 				},
 				{ once: true }
 			)
-			dialog.append(form)
-			document.body.append(dialog)
-			dialog.showModal()
-			label.control.focus()
+			gadget.content.append(form)
+			document.body.append(current)
+			openDialog(current, label.control)
 		}
 	}
 }

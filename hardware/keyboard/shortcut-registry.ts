@@ -7,6 +7,7 @@
  * "Escape", "Space". "Mod" is Cmd on Apple platforms and Ctrl elsewhere. A key in
  * brackets, e.g. "[KeyW]", matches the physical position (event.code).
  */
+import { OPEN_DIALOG } from "control-surface/dialog"
 import { EVENT_KEY_DOWN } from "../../events/event-constants.ts"
 import {
 	ACTIVATABLE,
@@ -244,7 +245,7 @@ function focusOwnsKey(event: KeyboardEvent, chord: Chord, allowInFields: boolean
 	const origin = event.composedPath()[0]
 	const target = origin instanceof Element ? origin : focusedElement()
 	if (chord.key === "Escape") {
-		return !!closestComposed(target, OVERLAYS) || !!document.querySelector("dialog[open]")
+		return !!closestComposed(target, OVERLAYS) || !!document.querySelector(OPEN_DIALOG)
 	}
 	if (allowInFields) {
 		return false

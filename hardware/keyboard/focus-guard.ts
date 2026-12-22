@@ -5,7 +5,7 @@ export const TEXT_FIELDS =
 	"textarea, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='combobox']"
 
 /** Overlays that own their own keys, Escape in particular. */
-export const OVERLAYS = "dialog, [popover]"
+export const OVERLAYS = "ui-dialog-content, [popover]"
 
 export const TEXT_ENTRY = `${TEXT_FIELDS}, ${OVERLAYS}`
 

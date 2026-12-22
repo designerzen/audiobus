@@ -4,13 +4,20 @@ import {
 	EVENT_BLUR,
 	EVENT_CHANGE,
 	EVENT_CLICK,
-	EVENT_CLOSE,
 	EVENT_KEY_DOWN,
 	EVENT_SUBMIT,
 	EVENT_VISIBILITY_CHANGE
 } from "../../events/event-constants"
 import { bounded, changed, devicePanel, numberControl } from "../device-controls"
 import AbstractInput from "./abstract-input"
+import {
+	OPEN_DIALOG,
+	closeDialog,
+	createDialogGadget,
+	dialogCloser,
+	onDialogClose,
+	openDialog
+} from "control-surface/dialog"
 import type { ControlValue, UiDescriptor } from "control-surface/types"
 
 export interface CosmoDotCommand {
@@ -72,7 +79,7 @@ export default class InputCosmoDots extends AbstractInput {
 	private gui?: HTMLElement
 	private views = new Map<HTMLElement, HTMLButtonElement[]>()
 	private countControl?: HTMLInputElement
-	private dialog?: HTMLDialogElement
+	private dialog?: HTMLElement
 	private editing = false
 	private active = new Map<
 		number,
@@ -110,7 +117,7 @@ export default class InputCosmoDots extends AbstractInput {
 						event.metaKey ||
 						this.editing ||
 						this.dialog ||
-						document.querySelector("dialog[open]") ||
+						document.querySelector(OPEN_DIALOG) ||
 						event
 							.composedPath()
 							.some(
@@ -346,15 +353,15 @@ export default class InputCosmoDots extends AbstractInput {
 		}
 		this.stopAll()
 		const dot = this.configuration[index]
-		const dialog = document.createElement("dialog")
+		const {
+			host: dialog,
+			content,
+			addActions
+		} = createDialogGadget({ title: `Edit Cosmo dot ${index + 1}`, closeOnOutsidePress: false })
 		this.dialog = dialog
 		const form = document.createElement("form")
-		form.style.cssText = "display:grid;gap:12px;min-width:260px;max-width:80vw"
-		const title = document.createElement("h2")
-		title.id = `${this.uuid}-dot-title`
-		title.textContent = `Edit Cosmo dot ${index + 1}`
-		dialog.setAttribute("aria-labelledby", title.id)
-		form.append(title)
+		form.id = `${this.uuid}-dot-form`
+		form.style.cssText = "display:grid;gap:12px"
 		const textField = (name: string, value: string) => {
 			const label = document.createElement("label"),
 				input = document.createElement("input")
@@ -443,14 +450,12 @@ export default class InputCosmoDots extends AbstractInput {
 		const hint = document.createElement("p")
 		hint.textContent =
 			"Note On sends a matching Note Off after the duration. Other commands are sent once per activation."
-		const save = document.createElement("button"),
-			cancel = document.createElement("button")
+		const save = document.createElement("button")
 		save.type = "submit"
+		save.setAttribute("form", form.id)
 		save.textContent = "Save"
-		cancel.type = "button"
-		cancel.textContent = "Cancel"
-		cancel.addEventListener(EVENT_CLICK, () => dialog.close())
-		form.append(hint, save, cancel)
+		form.append(hint)
+		addActions(save, dialogCloser("Cancel"))
 		form.addEventListener(EVENT_SUBMIT, (event) => {
 			event.preventDefault()
 			if (!form.reportValidity()) {
@@ -471,10 +476,10 @@ export default class InputCosmoDots extends AbstractInput {
 					text: text.value
 				}
 			})
-			dialog.close()
+			closeDialog(dialog)
 		})
-		dialog.addEventListener(
-			EVENT_CLOSE,
+		onDialogClose(
+			dialog,
 			() => {
 				dialog.remove()
 				if (this.dialog === dialog) {
@@ -483,16 +488,19 @@ export default class InputCosmoDots extends AbstractInput {
 			},
 			{ once: true }
 		)
-		dialog.append(form)
+		content.append(form)
 		document.body.append(dialog)
-		dialog.showModal()
+		openDialog(dialog, trigger)
 	}
 
 	async destroyGui(): Promise<void> {
 		this.stopAll()
-		this.dialog?.close()
-		this.dialog?.remove()
+		const dialog = this.dialog
 		this.dialog = undefined
+		if (dialog) {
+			closeDialog(dialog)
+			dialog.remove()
+		}
 		this.editing = false
 		for (const grid of this.views.keys()) {
 			if (this.gui?.contains(grid)) {

@@ -1,3 +1,4 @@
+import { OPEN_DIALOG } from "control-surface/dialog"
 /** Shared numbered pad bindings for the Pads and Stream Deck inputs. */
 export const PAD_MODES = ["pads", "chords", "drums", "samples"] as const
 export type PadMode = (typeof PAD_MODES)[number]
@@ -61,7 +62,7 @@ export function padTriggerIndex(
 		event.metaKey ||
 		event.shiftKey ||
 		document.documentElement.dataset.shortcuts === "off" ||
-		document.querySelector("dialog[open]")
+		document.querySelector(OPEN_DIALOG)
 	) {
 		return -1
 	}
@@ -71,7 +72,9 @@ export function padTriggerIndex(
 		}
 		if (
 			target.isContentEditable ||
-			target.closest("input, textarea, select, ag-input, dialog, [contenteditable]")
+			target.closest(
+				"input, textarea, select, ag-input, ui-dialog-content, [contenteditable]"
+			)
 		) {
 			return true
 		}
