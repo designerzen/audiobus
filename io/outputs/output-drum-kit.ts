@@ -16,6 +16,9 @@ import {
 	type DrumKitPresetId
 } from "../../instruments/percussion/percussion-presets.ts"
 import { createDrumKitGui, type DrumKitGuiHandle } from "audiobus-output-percussion/gui"
+import { getKitTuningNote } from "audiobus-output-percussion/tuning"
+import type { DrumCompressorSettings } from "audiobus-output-percussion/compressor"
+import type { VoiceCustomization } from "audiobus-output-percussion"
 import { GENERAL_MIDI_PERCUSSION_NOTES } from "../../timing/percussion-note-map.ts"
 import { bounded } from "../device-controls.ts"
 
@@ -51,6 +54,10 @@ export interface DrumKitSettings {
 	snareReverb: number
 	panningPreset: PercussionPanningPresetId
 	kitPreset: DrumKitPresetId
+	/** Edits to single drums, by part. Only the built-in synth has them. */
+	voices?: Record<string, VoiceCustomization>
+	/** The compressor the whole kit is mixed through. Only the built-in synth has it. */
+	compressor?: DrumCompressorSettings
 }
 
 export interface DrumKitOptions extends Partial<DrumKitSettings> {
@@ -99,7 +106,13 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 		return this.synth?.output
 	}
 	get options(): DrumKitSettings {
-		return { ...this.settings }
+		return {
+			...this.settings,
+			...(this.synth && {
+				voices: this.synth.getAllVoiceCustomizations(),
+				compressor: this.synth.getCompressor()
+			})
+		}
 	}
 	hasAudioOutput(): boolean {
 		return true
@@ -139,15 +152,22 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 		this.synth?.setSnareReverb(this.settings.snareReverb)
 		this.synth?.setPanningPreset(this.settings.panningPreset)
 		this.synth?.setKitPreset(this.settings.kitPreset)
+		this.synth?.importPreset({ voices: patch.voices, compressor: patch.compressor })
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 	}
 
 	/** @param at AudioContext time to play at; earlier times play now */
 	noteOn(note: number, velocity = 100, at = 0): void {
 		const part = PARTS_BY_NOTE.get(note)
+		if (part) {
+			this.playPart(part, velocity, at)
+		}
+	}
+
+	/** Pads name their drum directly, because some drums share a MIDI note. */
+	private playPart(part: string, velocity: number, at = 0): void {
 		if (
 			!this.connected ||
-			!part ||
 			!Number.isFinite(velocity) ||
 			velocity <= 0 ||
 			this.context.state !== "running"
@@ -159,7 +179,7 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 			velocity: (Math.min(127, velocity) / 127) * (this.synth ? 1 : this.settings.volume),
 			triggerAt: Math.max(this.context.currentTime, at),
 			lengthScale: this.settings.decay,
-			tuningNote: 69 + 12 * Math.log2(42 / 440) + this.settings.tuning
+			tuningNote: getKitTuningNote(this.settings.tuning)
 		})
 	}
 	// One-shot percussion rings out after releasing the key.
@@ -211,15 +231,16 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 			synth: this.synth,
 			getOptions: () => this.options,
 			configure: (patch) => this.configure(patch as Partial<DrumKitSettings>),
-			triggerPart: async (_part, note, velocity) => {
+			triggerPart: async (part, _note, velocity) => {
 				await this.connect()
 				if (!this.destroyed) {
-					this.noteOn(note, velocity)
+					this.playPart(part, velocity)
 				}
 			},
 			onConfigChanged: (listener, signal) => {
 				this.addEventListener(EVENT_CONFIGURATION_CHANGED, listener, { signal })
-			}
+			},
+			voicesChanged: () => this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 		})
 		return this.guiHandle.element
 	}
