@@ -280,6 +280,21 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},
+	[OUTPUT_TYPES.VIOLIN]: {
+		id: OUTPUT_TYPES.VIOLIN,
+		type: "engine",
+		subtype: "instrument",
+		name: "Violin",
+		description: "Physically modelled violin, viola, cello and double bass, bowed or plucked",
+		icon: "/icons/device-instrument.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Stéphane Letz (GRAME), after Cremona by georgi",
+			sourceUrl: "https://github.com/sletz/faust-violin",
+			license: "MIT",
+			licenseUrls: ["https://github.com/sletz/faust-violin/blob/main/LICENSE"]
+		}
+	},
 	[OUTPUT_TYPES.GUITAR]: {
 		id: OUTPUT_TYPES.GUITAR,
 		type: "engine",

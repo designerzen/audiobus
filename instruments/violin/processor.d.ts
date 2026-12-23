@@ -1,0 +1,1 @@
+export default function registerViolinProcessor(config: { name: string }): void

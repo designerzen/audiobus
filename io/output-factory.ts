@@ -91,6 +91,8 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./outputs/output-fm.ts")
 		case OUTPUT_TYPES.HORN:
 			return await import("./outputs/output-horn.ts")
+		case OUTPUT_TYPES.VIOLIN:
+			return await import("./outputs/output-violin.ts")
 		case OUTPUT_TYPES.GUITAR:
 			return await import("./outputs/output-guitar.ts")
 		case OUTPUT_TYPES.ZETA:
@@ -352,6 +354,11 @@ export const OUTPUT_FACTORIES: OutputFactory[] = [
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.HORN],
 		...requiring("audioWorklet"),
 		create: (options) => createOutput(OUTPUT_TYPES.HORN, options)
+	},
+	{
+		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.VIOLIN],
+		...requiring("audioWorklet"),
+		create: (options) => createOutput(OUTPUT_TYPES.VIOLIN, options)
 	},
 	{
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.GUITAR],
