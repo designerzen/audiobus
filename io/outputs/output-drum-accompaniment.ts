@@ -17,10 +17,7 @@ import {
 	isPercussionPanningPresetId,
 	PERCUSSION_PANNING_PRESETS
 } from "../../instruments/percussion/percussion-stereo.ts"
-import {
-	DRUM_KIT_PRESETS,
-	isDrumKitPresetId
-} from "../../instruments/percussion/percussion-presets.ts"
+import { DRUM_KIT_PRESETS, isDrumKitPresetId } from "../../instruments/percussion/drum-kits.ts"
 import { createDrumAccompanimentGui, type DrumAccompanimentGui } from "./drum-accompaniment-gui.ts"
 import {
 	DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS,
@@ -105,7 +102,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 			},
 			{
 				id: "kitPreset",
-				label: "Kit character",
+				label: "Kit",
 				group: "Performance",
 				widget: "select",
 				choices: DRUM_KIT_PRESETS.map((preset) => ({

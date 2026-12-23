@@ -9,10 +9,7 @@ import {
 	isPercussionPanningPresetId,
 	PERCUSSION_PANNING_PRESETS
 } from "../../instruments/percussion/percussion-stereo.ts"
-import {
-	DRUM_KIT_PRESETS,
-	isDrumKitPresetId
-} from "../../instruments/percussion/percussion-presets.ts"
+import { createKitPicker } from "audiobus-output-percussion/gui"
 import { gadgetSelect, numberControl } from "../device-controls.ts"
 import {
 	EVENT_CHANGE,
@@ -168,18 +165,8 @@ export function createDrumAccompanimentGui(device: OutputDrumAccompaniment): Dru
 		})
 		controls.set(key, input)
 	}
-	const kitCharacter = gadgetSelect(
-		"Kit character",
-		DRUM_KIT_PRESETS.map((preset) => ({
-			name: preset.title,
-			value: preset.id
-		})),
-		device.options.kitPreset,
-		(value) => {
-			if (isDrumKitPresetId(value)) {
-				device.configure({ kitPreset: value })
-			}
-		}
+	const kit = createKitPicker(device.options.kitPreset, (kitPreset) =>
+		device.configure({ kitPreset })
 	)
 	const stereo = gadgetSelect(
 		"Stereo kit",
@@ -194,7 +181,7 @@ export function createDrumAccompanimentGui(device: OutputDrumAccompaniment): Dru
 			}
 		}
 	)
-	advanced.append(kitCharacter.host, stereo.host)
+	advanced.append(kit.element, stereo.host)
 	const gadgetNumbers = (
 		[
 			["feel", "Groove feel", 0, 1, 0.01],
@@ -271,7 +258,7 @@ export function createDrumAccompanimentGui(device: OutputDrumAccompaniment): Dru
 			}
 			lastGenre = settings.genre
 		}
-		kitCharacter.set(settings.kitPreset)
+		kit.set(settings.kitPreset)
 		stereo.set(settings.panningPreset)
 		for (const { key, input } of gadgetNumbers) {
 			input.value = String(settings[key])

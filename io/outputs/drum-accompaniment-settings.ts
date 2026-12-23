@@ -9,7 +9,7 @@ import {
 import {
 	DEFAULT_DRUM_KIT_PRESET,
 	type DrumKitPresetId
-} from "../../instruments/percussion/percussion-presets.ts"
+} from "../../instruments/percussion/drum-kits.ts"
 
 export const DRUM_GENRES = {
 	percussion: {

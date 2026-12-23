@@ -14,7 +14,7 @@ import {
 	DEFAULT_DRUM_KIT_PRESET,
 	isDrumKitPresetId,
 	type DrumKitPresetId
-} from "../../instruments/percussion/percussion-presets.ts"
+} from "../../instruments/percussion/drum-kits.ts"
 import { createDrumKitGui, type DrumKitGuiHandle } from "audiobus-output-percussion/gui"
 import { getKitTuningNote } from "audiobus-output-percussion/tuning"
 import type { DrumCompressorSettings } from "audiobus-output-percussion/compressor"
