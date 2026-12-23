@@ -94,7 +94,7 @@ export function numberControl(
 	change: (value: number) => void,
 	step = 1
 ): HTMLInputElement {
-	void import("accessible-gadgets/src/components/slider")
+	void loadSliderGadget()
 	const label = document.createElement("div"),
 		slider = document.createElement("ag-slider"),
 		input = document.createElement("input")
