@@ -44,6 +44,9 @@ export function planScore(
 	options: Settings,
 	cues: WeakMap<IAudioCommand, Cue>
 ) {
+	if (!input.every((event) => Number.isFinite(event.startAt)) || !input.some(isNoteOff)) {
+		return
+	}
 	const events = input.map((event) => ({ ...event })).sort((a, b) => a.startAt - b.startAt)
 	const pending = new Map<string, IAudioCommand[]>()
 	const parts = new Map<string, Note[]>()
@@ -105,8 +108,9 @@ export function planScore(
 				end = Math.max(end, off.startAt)
 				next++
 			}
-			const length = Math.max(beat, notes[next - 1].on.startAt - start)
-			const peak = clamp((highest.startAt - start) / length, 0.25, 0.875)
+			const length = Math.max(beat, end - start)
+			// A final high note can still be the climax. Its release provides the taper.
+			const peak = clamp((highest.startAt - start) / length, 0.25, 0.99)
 			for (let i = first; i < next; i++) {
 				const { on, off } = notes[i]
 				const cue = phraseCue(
@@ -119,7 +123,12 @@ export function planScore(
 					cue.swell = cue.accent = 0
 				} else {
 					// Leave room to breathe at the cadence, less at the crest.
-					const gap = off.startAt === end ? 0.22 : cue.swell > 0.1 ? 0.035 : 0.1
+					const cadence = off.startAt === end && on.startAt !== highest.startAt
+					if (cadence) {
+						cue.accent = Math.min(0, cue.accent)
+						cue.swell -= 0.06
+					}
+					const gap = cadence ? 0.22 : cue.swell > 0.1 ? 0.035 : 0.1
 					off.startAt -=
 						(Math.min(beat, off.startAt - on.startAt) *
 							gap *
