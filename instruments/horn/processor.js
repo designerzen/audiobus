@@ -20,8 +20,8 @@ export default function registerHornProcessor(config) {
 	// at closure and is within 0.3% of the hard cutoff once 0.1 past it.
 	const soft = 4e-4
 	// Breath turbulence level at unit flow^1.5, plus extra during the tongue attack.
-	const noiseBase = 0.02
-	const noiseChiff = 0.11
+	const noiseBase = 0.028
+	const noiseChiff = 0.16
 	const muteFade = 1 / (0.02 * rate)
 	// Mute radiation EQ, after pms trumpet.rs (MIT/Apache-2.0). Sections are
 	// [type, Hz, Q, dB, minimum Hz] with Hz scaled by bell size, then an output gain
@@ -199,6 +199,9 @@ export default function registerHornProcessor(config) {
 						this.x = 0.055
 						this.y = 0
 						this.air *= 0.28
+					} else if (this.settings.profile.slide < 0.03) {
+						// Valved brass briefly dips airflow across a valve or partial change.
+						this.air *= 0.84
 					}
 					this.held.push(e)
 				}
@@ -283,8 +286,9 @@ export default function registerHornProcessor(config) {
 			const wander =
 				0.013 * (1 + 2 ** ((model.root + 6 - this.pitch) / 6)) * this.pitchDrift()
 			const hz = Math.min(rate * 0.18, 440 * 2 ** ((this.pitch + wander - 69) / 12))
+			const rootHz = 440 * 2 ** ((model.root - 69) / 12)
 			// The bore pulls the lips about half a hertz sharp, less so on higher partials.
-			const pull = 0.52 * Math.exp((-0.17 * hz) / (440 * 2 ** ((model.root - 69) / 12)))
+			const pull = 0.52 * Math.exp((-0.17 * hz) / rootHz)
 			const angle = (tau * (hz - pull)) / rate
 			this.lipCos = Math.cos(angle)
 			this.lipSin = Math.sin(angle)
@@ -301,7 +305,7 @@ export default function registerHornProcessor(config) {
 			}
 			this.targetAir = this.held.length
 				? Math.min(
-						1,
+						1.12,
 						s.breath *
 							pressure *
 							c.breath *
@@ -311,13 +315,17 @@ export default function registerHornProcessor(config) {
 			this.attack = decay(
 				attack * model.attack * (0.003 + 0.024 * (1 - s.tongue * v.velocity))
 			)
-			// Blowing harder steepens the pressure front travelling down the bore, so its
-			// bandwidth in Hz grows with level. Dividing by pitch turns that into the
-			// closing speed of the lip pulse within each cycle.
+			// Blowing harder and playing higher steepen the pressure front travelling down
+			// the bore, so its bandwidth in Hz grows with level and register. Dividing by
+			// pitch turns that into the closing speed of the lip pulse within each cycle.
 			const p = Math.max(0.05, this.air * this.jetScale)
+			const register = Math.max(0.5, hz / rootHz)
 			const front = Math.min(
-				8000,
-				model.front * p ** model.growth * 2 ** (2.5 * (this.brilliance - 0.55))
+				rate * 0.25,
+				model.front *
+					p ** model.growth *
+					register ** (model.tilt ?? 0) *
+					2 ** (2.5 * (this.brilliance - 0.55))
 			)
 			this.closing = front / (hz * Math.sqrt(Math.max(0.03, 1.05 * p - 0.021)))
 			this.cutoff = decay(1 / (tau * front * model.smoothing))
@@ -368,11 +376,12 @@ export default function registerHornProcessor(config) {
 			// Reduced lip oscillator. Breath supplies negative damping, limited
 			// by tissue displacement. Returning pressure acts on the lip velocity.
 			const noise = Math.random() * 2 - 1
+			this.noise += hiss * (noise - this.noise)
 			const { x, y } = this
 			const growth = 1 + (420 * (1.05 * p - x * x - y * y) - 9) / rate
 			this.x =
 				growth * (x * this.lipCos - y * this.lipSin) +
-				(24 * this.back + 3 * noise * p) / rate
+				(24 * this.back + 11 * this.noise * p) / rate
 			this.y = growth * (y * this.lipCos + x * this.lipSin)
 			// Unilateral closure and pressure-dependent jet speed. Narrowing
 			// the opening at high pressure enriches the upper harmonics.
@@ -385,11 +394,13 @@ export default function registerHornProcessor(config) {
 			const jetArea = gap * closure * (0.55 + gap * gap * (0.4 + 0.85 * p))
 			const lipFlow = jetArea * Math.sqrt(Math.max(0, p - 0.32 * this.back))
 			// Turbulence scales with the flow that carries it (after pms trumpet.rs,
-			// MIT/Apache-2.0), so it pulses with each pitch cycle, and cannot exceed 70% of it.
-			this.noise += hiss * (noise - this.noise)
+			// MIT/Apache-2.0), plus a brief tongue-release air burst during note onset.
 			const limit = 0.7 * lipFlow
+			const onsetChiff =
+				(noise - this.noise) * 0.055 * p * s.tongue * Math.exp(-this.age * 85)
 			const flow =
 				lipFlow +
+				onsetChiff +
 				Math.max(
 					-limit,
 					Math.min(
@@ -397,7 +408,7 @@ export default function registerHornProcessor(config) {
 						this.noise *
 							lipFlow *
 							Math.sqrt(lipFlow) *
-							(noiseBase + noiseChiff * s.tongue * Math.exp(-this.age * 130))
+							(noiseBase + noiseChiff * s.tongue * Math.exp(-this.age * 90))
 					)
 				)
 			this.mean += dc * (flow - this.mean)
@@ -415,13 +426,12 @@ export default function registerHornProcessor(config) {
 			// fundamental is heard far less than the formant near the bell cutoff.
 			const wave = this.back + s.profile.direct * source
 			this.front += this.cutoff * (wave - this.front)
-			let out =
-				0.9 *
-				Math.tanh(this.level * this.gain * cascade(this.bell, this.bellState, this.front))
+			let out = this.level * cascade(this.bell, this.bellState, this.front)
 			if (this.mute !== "Open") {
 				const wet = cascade(this.eq, this.eqState, out)
 				out += this.muteMix * (wet * this.muteGain - out)
 			}
+			out = 0.9 * Math.tanh(out) * this.gain
 			this.muteMix += Math.max(-muteFade, Math.min(muteFade, this.muteTarget - this.muteMix))
 			return out
 		}

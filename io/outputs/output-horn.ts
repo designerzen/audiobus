@@ -32,6 +32,7 @@ interface HornModel {
 	attack: number
 	slide: number
 	front: number
+	tilt: number
 	growth: number
 	smoothing: number
 	snap: number
@@ -44,7 +45,7 @@ interface HornModel {
 // slide sets the legato time constant in seconds. The source and bell radiation values were
 // fitted to the University of Iowa anechoic recordings at pp, mf and ff for Trumpet, French
 // Horn, Trombone, Bass Trombone and Tuba. The other four are scaled from their nearest relative.
-// - front: bandwidth in Hz of the pressure front at full breath, and growth its exponent on breath
+// - front: bandwidth in Hz of the pressure front at full breath, tilt its pitch exponent, and growth its exponent on breath
 // - smoothing: corner of the bore's wall losses, as a multiple of front
 // - snap: how completely the lips shut, and direct the share of lip flow heard past the bore
 // - level and dynamics: output gain, and its exponent on breath
@@ -56,18 +57,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 2100,
 		attack: 1.6,
 		slide: 0.005,
-		front: 15800,
-		growth: 3.03,
-		smoothing: 11.1,
-		snap: 0.91,
-		direct: 4,
-		level: 0.155,
-		dynamics: 0.22,
+		front: 7140,
+		tilt: 0.53,
+		growth: 2.47,
+		smoothing: 1.68,
+		snap: 0.97,
+		direct: 3.33,
+		level: 0.185,
+		dynamics: 0.74,
 		radiation: [
-			["hp", 1192, 1.68, 0],
-			["peak", 783, 2.73, -1.83],
-			["peak", 4943, 0.993, 3.15],
-			["lp", 2474, 0.966, 0]
+			["hp", 1230, 1.74, 0],
+			["peak", 2558, 0.931, 0.757],
+			["peak", 4597, 1.1, 0.97],
+			["lp", 2942, 0.812, 0]
 		]
 	},
 	{
@@ -76,18 +78,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 1610,
 		attack: 1.7,
 		slide: 0.006,
-		front: 11400,
-		growth: 3.03,
-		smoothing: 11.1,
-		snap: 0.91,
-		direct: 4,
-		level: 0.13,
-		dynamics: 0.15,
+		front: 5140,
+		tilt: 0.53,
+		growth: 2.47,
+		smoothing: 1.68,
+		snap: 0.97,
+		direct: 3.33,
+		level: 0.156,
+		dynamics: 0.56,
 		radiation: [
-			["hp", 1049, 1.68, 0],
-			["peak", 689, 2.73, -1.83],
-			["peak", 4350, 0.993, 3.15],
-			["lp", 2177, 0.966, 0]
+			["hp", 1082, 1.74, 0],
+			["peak", 2251, 0.931, 0.757],
+			["peak", 4045, 1.1, 0.97],
+			["lp", 2589, 0.812, 0]
 		]
 	},
 	{
@@ -96,18 +99,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 1120,
 		attack: 2,
 		slide: 0.008,
-		front: 6630,
-		growth: 3.03,
-		smoothing: 11.1,
-		snap: 0.91,
-		direct: 4,
-		level: 0.121,
-		dynamics: 0.2,
+		front: 3000,
+		tilt: 0.53,
+		growth: 2.47,
+		smoothing: 1.68,
+		snap: 0.97,
+		direct: 3.33,
+		level: 0.141,
+		dynamics: 0.41,
 		radiation: [
-			["hp", 810, 1.68, 0],
-			["peak", 533, 2.73, -1.83],
-			["peak", 3361, 0.993, 3.15],
-			["lp", 1683, 0.966, 0]
+			["hp", 836, 1.74, 0],
+			["peak", 1739, 0.931, 0.757],
+			["peak", 3126, 1.1, 0.97],
+			["lp", 2001, 0.812, 0]
 		]
 	},
 	{
@@ -116,18 +120,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 3200,
 		attack: 1.2,
 		slide: 0.004,
-		front: 17400,
-		growth: 3.03,
-		smoothing: 11.1,
-		snap: 0.91,
-		direct: 4,
-		level: 0.185,
-		dynamics: 0.35,
+		front: 7860,
+		tilt: 0.53,
+		growth: 2.47,
+		smoothing: 1.68,
+		snap: 0.97,
+		direct: 3.33,
+		level: 0.203,
+		dynamics: 0.66,
 		radiation: [
-			["hp", 1549, 1.68, 0],
-			["peak", 1018, 2.73, -1.83],
-			["peak", 6426, 0.993, 3.15],
-			["lp", 3217, 0.966, 0]
+			["hp", 1599, 1.74, 0],
+			["peak", 3325, 0.931, 0.757],
+			["peak", 5976, 1.1, 0.97],
+			["lp", 3825, 0.812, 0]
 		]
 	},
 	{
@@ -136,18 +141,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 950,
 		attack: 2.1,
 		slide: 0.009,
-		front: 3970,
-		growth: 3.21,
-		smoothing: 12,
-		snap: 0.8,
-		direct: 1.3,
-		level: 0.297,
-		dynamics: -0.023,
+		front: 3090,
+		tilt: 0.12,
+		growth: 3,
+		smoothing: 10.5,
+		snap: 0.68,
+		direct: 2.26,
+		level: 0.2,
+		dynamics: 0.46,
 		radiation: [
-			["hp", 596, 1.65, 0],
-			["peak", 303, 1.01, 6.31],
-			["peak", 3803, 1.36, -9.51],
-			["lp", 18206, 0.485, 0]
+			["hp", 601, 1.86, 0],
+			["peak", 307, 1.01, 8.91],
+			["peak", 3639, 1.95, -9.72],
+			["lp", 19396, 0.433, 0]
 		]
 	},
 	{
@@ -156,18 +162,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 1450,
 		attack: 2.4,
 		slide: 0.035,
-		front: 8220,
-		growth: 4,
-		smoothing: 2.9,
-		snap: 0.76,
-		direct: 2.61,
-		level: 0.332,
-		dynamics: -0.78,
+		front: 5350,
+		tilt: 0.32,
+		growth: 3.74,
+		smoothing: 1.88,
+		snap: 0.58,
+		direct: 1.8,
+		level: 0.386,
+		dynamics: -0.31,
 		radiation: [
-			["hp", 861, 0.852, 0],
-			["peak", 1804, 0.703, 1.16],
-			["peak", 5358, 0.464, -4.35],
-			["lp", 13293, 0.632, 0]
+			["hp", 815, 0.718, 0],
+			["peak", 1250, 0.526, 5.17],
+			["peak", 4888, 0.435, -0.028],
+			["lp", 13433, 0.727, 0]
 		]
 	},
 	{
@@ -176,18 +183,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 1120,
 		attack: 2.8,
 		slide: 0.04,
-		front: 7850,
-		growth: 4.47,
-		smoothing: 3.28,
-		snap: 0.61,
-		direct: 3.86,
-		level: 0.225,
-		dynamics: -0.88,
+		front: 8370,
+		tilt: -0.054,
+		growth: 4.54,
+		smoothing: 3.34,
+		snap: 0.64,
+		direct: 3.99,
+		level: 0.214,
+		dynamics: -0.66,
 		radiation: [
-			["hp", 766, 1.07, 0],
-			["peak", 1103, 1.09, 1.56],
-			["peak", 927, 2.07, -3.45],
-			["lp", 12521, 0.852, 0]
+			["hp", 778, 1.41, 0],
+			["peak", 762, 1.28, -1.57],
+			["peak", 875, 1.67, -3],
+			["lp", 16279, 0.685, 0]
 		]
 	},
 	{
@@ -196,18 +204,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 920,
 		attack: 2.6,
 		slide: 0.008,
-		front: 2480,
-		growth: 2.99,
-		smoothing: 1.74,
-		snap: 0.5,
-		direct: 1.33,
-		level: 1.04,
-		dynamics: -0.99,
+		front: 3720,
+		tilt: -0.3,
+		growth: 3.12,
+		smoothing: 0.893,
+		snap: 0.64,
+		direct: 1.4,
+		level: 1.3,
+		dynamics: -1.7,
 		radiation: [
-			["hp", 1677, 1.28, 0],
-			["peak", 599, 0.401, 10.2],
-			["peak", 1943, 0.922, -9.28],
-			["lp", 3878, 1.1, 0]
+			["hp", 1907, 0.803, 0],
+			["peak", 942, 0.4, 11.1],
+			["peak", 1879, 0.709, -10.3],
+			["lp", 4377, 1.09, 0]
 		]
 	},
 	{
@@ -216,18 +225,19 @@ export const HORN_MODELS: HornModel[] = [
 		resonance: 670,
 		attack: 3,
 		slide: 0.012,
-		front: 1550,
-		growth: 2.99,
-		smoothing: 1.74,
-		snap: 0.5,
-		direct: 1.33,
-		level: 1.54,
-		dynamics: -1.1,
+		front: 2330,
+		tilt: -0.3,
+		growth: 3.12,
+		smoothing: 0.893,
+		snap: 0.64,
+		direct: 1.4,
+		level: 1.83,
+		dynamics: -1.9,
 		radiation: [
-			["hp", 1198, 1.28, 0],
-			["peak", 428, 0.401, 10.2],
-			["peak", 1388, 0.922, -9.28],
-			["lp", 2770, 1.1, 0]
+			["hp", 1362, 0.803, 0],
+			["peak", 673, 0.4, 11.1],
+			["peak", 1342, 0.709, -10.3],
+			["lp", 3126, 1.09, 0]
 		]
 	}
 ]
