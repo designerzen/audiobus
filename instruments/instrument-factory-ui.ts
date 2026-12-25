@@ -83,6 +83,7 @@ const metadataToUIFactory = (metadata: InstrumentMetadata): InstrumentUIFactory 
 	// Sample URLs can be provided later, so only scsynth is required up front
 	...requiring(
 		"webAudio",
+		...(metadata.requires ?? []),
 		...(metadata.category === INSTRUMENT_CATEGORY_WAM2 ? (["audioWorklet"] as const) : []),
 		...(metadata.requiresExternalData?.includes(EXTERNAL_DATA_KEY_SCSYNTH)
 			? (["scsynth"] as const)

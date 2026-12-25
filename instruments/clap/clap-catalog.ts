@@ -739,5 +739,145 @@ export const CLAP_PATCHES: CLAPPatch[] = [
 			license: "GPL-3.0-or-later",
 			licenseUrls: ["/webclap/plugins/open-webclap-sc-dark-LICENSE.txt"]
 		}
+	},
+	{
+		id: "org.tytel.helm",
+		name: "Helm",
+		author: "Matt Tytel",
+		description:
+			"Polyphonic subtractive synth with two oscillators, a sub oscillator, modulation and a step sequencer.",
+		url: "/webclap/plugins/open-webclap-helm.wclap.tar.gz",
+		factory: "org.tytel.helm",
+		features: ["instrument", "synthesizer", "stereo"],
+		category: "Synthesizers",
+		title: "Helm — Matt Tytel WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "Matt Tytel",
+			sourceUrl: "https://github.com/andremichelle/open-webclap/tree/main/ports/helm",
+			license: "GPL-3.0-or-later",
+			licenseUrls: ["/webclap/plugins/open-webclap-helm-LICENSE.txt"]
+		}
+	},
+	{
+		id: "com.peterc.coopiano",
+		name: "Coopiano",
+		author: "Peter Cooper",
+		description:
+			"Physically modelled piano with hammer, strings, soundboard and sympathetic resonance.",
+		url: "/webclap/plugins/open-webclap-coopiano.wclap.tar.gz",
+		factory: "com.peterc.coopiano",
+		features: ["instrument", "physical modeling", "stereo"],
+		category: "Synthesizers",
+		title: "Coopiano — Peter Cooper WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "Peter Cooper",
+			sourceUrl: "https://github.com/andremichelle/open-webclap/tree/main/ports/coopiano",
+			license: "MIT",
+			licenseUrls: ["/webclap/plugins/open-webclap-coopiano-LICENSE.txt"]
+		}
+	},
+	{
+		id: "com.oxo.music.oxosynth2",
+		name: "Oxo Synth2",
+		author: "Francois Chabloz",
+		description:
+			"Virtual analogue synth with two oscillators, filters, arpeggiator and Synth1 patch support.",
+		url: "/webclap/plugins/open-webclap-oxo-synth2.wclap.tar.gz",
+		factory: "com.oxo.music.oxosynth2",
+		features: ["instrument", "synthesizer", "stereo"],
+		category: "Synthesizers",
+		title: "Oxo Synth2 — Francois Chabloz WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "Francois Chabloz",
+			sourceUrl: "https://github.com/andremichelle/open-webclap/tree/main/ports/oxo-synth2",
+			license: "MIT",
+			licenseUrls: ["/webclap/plugins/open-webclap-oxo-synth2-LICENSE.txt"]
+		}
+	},
+	{
+		id: "studio.opendaw.openrb.bass",
+		name: "OpenRB 303",
+		author: "pingw33n",
+		description: "OpenRB-338 acid bass synth with a pattern sequencer and MIDI note input.",
+		url: "/webclap/plugins/open-webclap-openrb-bass.wclap.tar.gz",
+		factory: "studio.opendaw.openrb.bass",
+		features: ["instrument", "synthesizer", "stereo", "opendaw:device-panel"],
+		category: "Synthesizers",
+		title: "OpenRB 303 — pingw33n WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "pingw33n",
+			sourceUrl: "https://github.com/andremichelle/open-webclap/tree/main/ports/openrb",
+			license: "GPL-3.0-only",
+			licenseUrls: ["/webclap/plugins/open-webclap-openrb-bass-LICENSE.txt"]
+		}
+	},
+	{
+		id: "studio.opendaw.openrb.tr808",
+		name: "OpenRB 808",
+		author: "pingw33n",
+		description:
+			"OpenRB-338 drum machine with an 808 kit, playable by MIDI or its pattern sequencer.",
+		url: "/webclap/plugins/open-webclap-openrb-808.wclap.tar.gz",
+		factory: "studio.opendaw.openrb.tr808",
+		features: ["instrument", "drum-machine", "stereo", "opendaw:device-panel"],
+		category: "Drums",
+		title: "OpenRB 808 — pingw33n WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "pingw33n",
+			sourceUrl: "https://github.com/andremichelle/open-webclap/tree/main/ports/openrb",
+			license: "GPL-3.0-only",
+			licenseUrls: ["/webclap/plugins/open-webclap-openrb-808-LICENSE.txt"]
+		}
+	},
+	{
+		id: "studio.opendaw.openrb.tr909",
+		name: "OpenRB 909",
+		author: "pingw33n",
+		description:
+			"OpenRB-338 drum machine with a 909 kit, playable by MIDI or its pattern sequencer.",
+		url: "/webclap/plugins/open-webclap-openrb-909.wclap.tar.gz",
+		factory: "studio.opendaw.openrb.tr909",
+		features: ["instrument", "drum-machine", "stereo", "opendaw:device-panel"],
+		category: "Drums",
+		title: "OpenRB 909 — pingw33n WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "pingw33n",
+			sourceUrl: "https://github.com/andremichelle/open-webclap/tree/main/ports/openrb",
+			license: "GPL-3.0-only",
+			licenseUrls: ["/webclap/plugins/open-webclap-openrb-909-LICENSE.txt"]
+		}
+	},
+	{
+		id: "andremichelle.wclap-909",
+		name: "WCLAP-909",
+		author: "André Michelle",
+		description:
+			"Ten modelled drum voices on General MIDI keys with eight programmable patterns.",
+		url: "/webclap/plugins/wclap-909.wclap.tar.gz",
+		factory: "andremichelle.wclap-909",
+		features: ["instrument", "drum-machine", "stereo"],
+		category: "Drums",
+		title: "WCLAP-909 — André Michelle WebCLAP",
+		type: "engine",
+		subtype: "instrument",
+		attribution: {
+			author: "André Michelle",
+			sourceUrl:
+				"https://github.com/andremichelle/wclap-909/tree/19118fed455f07cc79faa0f2a8c952b03d78df24",
+			license: "AGPL-3.0-or-later",
+			licenseUrls: ["/webclap/plugins/wclap-909-LICENSE.txt"]
+		}
 	}
 ]

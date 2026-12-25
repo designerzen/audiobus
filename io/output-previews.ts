@@ -1,4 +1,40 @@
 export const OUTPUT_PREVIEWS: Record<string, string> = {
+	"instrument:opendaw-apparat": "/previews/opendaw/apparat.webp",
+	"instrument:opendaw-composite": "/previews/opendaw/composite.webp",
+	"instrument:opendaw-cubed": "/previews/opendaw/cubed.webp",
+	"instrument:opendaw-guitar": "/previews/opendaw/guitar.webp",
+	"instrument:opendaw-korpus": "/previews/opendaw/korpus.webp",
+	"instrument:opendaw-nano": "/previews/opendaw/nano.webp",
+	"instrument:opendaw-neon": "/previews/opendaw/neon.webp",
+	"instrument:opendaw-opendrum-bell": "/previews/opendaw/opendrum-bell.webp",
+	"instrument:opendaw-opendrum-clap": "/previews/opendaw/opendrum-clap.webp",
+	"instrument:opendaw-opendrum-cymbal": "/previews/opendaw/opendrum-cymbal.webp",
+	"instrument:opendaw-opendrum-hat": "/previews/opendaw/opendrum-hat.webp",
+	"instrument:opendaw-opendrum-kick": "/previews/opendaw/opendrum-kick.webp",
+	"instrument:opendaw-opendrum-perc": "/previews/opendaw/opendrum-perc.webp",
+	"instrument:opendaw-opendrum-rim": "/previews/opendaw/opendrum-rim.webp",
+	"instrument:opendaw-opendrum-shaker": "/previews/opendaw/opendrum-shaker.webp",
+	"instrument:opendaw-opendrum-snare": "/previews/opendaw/opendrum-snare.webp",
+	"instrument:opendaw-opendrum-tom": "/previews/opendaw/opendrum-tom.webp",
+	"instrument:opendaw-playfield": "/previews/opendaw/playfield.webp",
+	"instrument:opendaw-sampler": "/previews/opendaw/sampler.webp",
+	"instrument:opendaw-soundfont": "/previews/opendaw/soundfont.webp",
+	"instrument:opendaw-surgeon": "/previews/opendaw/surgeon.webp",
+	"instrument:opendaw-tubular": "/previews/opendaw/tubular-algorithm.webp",
+	"instrument:opendaw-vaporisateur": "/previews/opendaw/vaporisateur.webp",
+	"output:webclap:andremichelle.wclap-909":
+		"/previews/devices/output--webclap--andremichelle.wclap-909.jpg",
+	"output:webclap:org.tytel.helm": "/previews/devices/output--webclap--org.tytel.helm.jpg",
+	"output:webclap:com.peterc.coopiano":
+		"/previews/devices/output--webclap--com.peterc.coopiano.jpg",
+	"output:webclap:com.oxo.music.oxosynth2":
+		"/previews/devices/output--webclap--com.oxo.music.oxosynth2.jpg",
+	"output:webclap:studio.opendaw.openrb.bass":
+		"/previews/devices/output--webclap--studio.opendaw.openrb.bass.jpg",
+	"output:webclap:studio.opendaw.openrb.tr808":
+		"/previews/devices/output--webclap--studio.opendaw.openrb.tr808.jpg",
+	"output:webclap:studio.opendaw.openrb.tr909":
+		"/previews/devices/output--webclap--studio.opendaw.openrb.tr909.jpg",
 	"output:webclap:com.aquanodemusic.droplets":
 		"/previews/outputs/output--webclap--com.aquanodemusic.droplets.jpg",
 	"output:webclap:com.andremichelle.radar":

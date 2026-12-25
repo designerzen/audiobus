@@ -3,6 +3,7 @@ import {
 	type DeviceClassification
 } from "../io/device-classification.ts"
 import type { IAudioOutput } from "../io/outputs/output-interface.ts"
+import type { DeviceRequirementId } from "../io/device-requirements.ts"
 import wam2Registry, { WAM2_INSTRUMENTS, wam2OutputId } from "../wam/registry"
 /**
  * Instrument Type Constants
@@ -60,6 +61,7 @@ export interface InstrumentMetadata extends DeviceClassification<"engine"> {
 		options: Record<string, any>
 	) => IAudioOutput | Promise<IAudioOutput>
 	defaultOptions?: Record<string, any>
+	requires?: readonly DeviceRequirementId[]
 	requiresExternalData?: string[] // e.g., ["scsynth", "sampleUrls"]
 }
 

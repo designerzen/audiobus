@@ -44,6 +44,10 @@ export const DEVICE_REQUIREMENTS = {
 		label: "WebAssembly",
 		isMet: () => typeof WebAssembly !== "undefined"
 	},
+	sharedMemory: {
+		label: "a cross-origin isolated page with shared memory",
+		isMet: () => !!globalThis.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined"
+	},
 	workers: {
 		label: "web workers",
 		isMet: () => typeof Worker !== "undefined"
