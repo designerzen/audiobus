@@ -3,6 +3,10 @@ import { ID_MIDI_TRANSFORMER, TransformerMidi } from "./transformers/transformer
 import { ID_ENSEMBLE, TransformerEnsemble } from "./transformers/transformer-ensemble"
 import { ID_GROOVE, TransformerGroove } from "./transformers/transformer-groove.ts"
 import {
+	ID_EXPRESSIVE_PERFORMANCE,
+	TransformerExpressivePerformance
+} from "./transformers/transformer-expressive-performance.ts"
+import {
 	ID_PROGRESSION_STEPPER,
 	TransformerProgressionStepper
 } from "./transformers/transformer-progression-stepper"
@@ -161,6 +165,8 @@ export const tranformerFactory = (type: string, config: any = {}) => {
 			return new TransformerEnsemble(config)
 		case ID_GROOVE:
 			return new TransformerGroove(config)
+		case ID_EXPRESSIVE_PERFORMANCE:
+			return new TransformerExpressivePerformance(config)
 		case ID_PROGRESSION_STEPPER:
 			return new TransformerProgressionStepper(config)
 		case ID_HARMONIC_BRIDGE:

@@ -2,6 +2,7 @@
 export const ID_MIDI_TRANSFORMER = "MIDITransformer"
 export const ID_ENSEMBLE = "Ensemble"
 export const ID_GROOVE = "Groove"
+export const ID_EXPRESSIVE_PERFORMANCE = "Expressive-Performance"
 export const ID_PROGRESSION_STEPPER = "Progression-Stepper"
 export const ID_HARMONIC_BRIDGE = "Harmonic-Bridge"
 export const ID_CADENCE_WEAVER = "Cadence-Weaver"
@@ -75,6 +76,7 @@ export const TRANSFORMER_TYPE = {
 	ID_MIDI_TRANSFORMER,
 	ID_ENSEMBLE,
 	ID_GROOVE,
+	ID_EXPRESSIVE_PERFORMANCE,
 	ID_PROGRESSION_STEPPER,
 	ID_HARMONIC_BRIDGE,
 	ID_CADENCE_WEAVER,

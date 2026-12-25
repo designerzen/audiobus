@@ -45,6 +45,22 @@ export const TRANSFORMER_DEFINITIONS: Record<string, TransformerDefinition> = {
 		type: "transformer",
 		subtype: "routing"
 	},
+	[TRANSFORMER_TYPE.ID_EXPRESSIVE_PERFORMANCE]: {
+		id: TRANSFORMER_TYPE.ID_EXPRESSIVE_PERFORMANCE,
+		name: "Expressive Performance",
+		description:
+			"Shape MIDI phrases with swells, accents, flexible timing, articulation and optional vibrato.",
+		icon: "/icons/transformer-expressive-performance.svg",
+		category: "Variation",
+		type: "transformer",
+		subtype: "variation",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli Director)",
+			sourceUrl: "https://github.com/jyrkialakuijala/pajupilli/blob/main/src/director.cc",
+			license: "Apache-2.0",
+			licenseUrls: ["https://github.com/jyrkialakuijala/pajupilli/blob/main/LICENSE"]
+		}
+	},
 	[TRANSFORMER_TYPE.ID_GROOVE]: {
 		id: TRANSFORMER_TYPE.ID_GROOVE,
 		name: "Groove",

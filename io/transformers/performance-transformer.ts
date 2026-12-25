@@ -182,6 +182,21 @@ export abstract class PerformanceTransformer extends Transformer<Settings> {
 		return result
 	}
 
+	/** A sorted score only needs one pending input at a time in the live scheduler. */
+	protected queueSequence(commands: IAudioCommand[]): void {
+		let index = 0
+		const next = (): IAudioCommand[] => {
+			const command = commands[index++]
+			if (index < commands.length) {
+				this.tasks.push({ at: commands[index].startAt, input: true, run: next })
+			}
+			return this.receive(command)
+		}
+		if (commands.length) {
+			this.tasks.push({ at: commands[0].startAt, input: true, run: next })
+		}
+	}
+
 	private observe(commands: IAudioCommand[]): void {
 		for (const command of commands) {
 			const key = noteKey(command)

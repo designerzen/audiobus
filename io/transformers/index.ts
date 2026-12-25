@@ -4,6 +4,7 @@
  */
 
 export type { ITransformer } from "./interface-transformer.ts"
+export { TransformerExpressivePerformance } from "./transformer-expressive-performance"
 export { TransformerProgressionStepper } from "./transformer-progression-stepper"
 export { TransformerHarmonicBridge } from "./transformer-harmonic-bridge"
 export { TransformerCadenceWeaver } from "./transformer-cadence-weaver"
