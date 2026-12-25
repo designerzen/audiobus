@@ -25,6 +25,7 @@ const DEFAULT_OPTIONS: Config = {
  *
  * Prefers Kokoro speech, with system voices as a fallback.
  * The note number affects the speech rate - higher notes are spoken faster.
+ * Fed a lyric input's words (singLyrics), it reads each line as it starts instead.
  */
 export default class OutputSpeechSynthesis extends EventTarget implements IAudioOutput {
 	static ID: number = 0
@@ -40,6 +41,9 @@ export default class OutputSpeechSynthesis extends EventTarget implements IAudio
 	private source: AudioBufferSourceNode | null = null
 	private gain: GainNode | null = null
 	private disposed = false
+	/** Whether a lyric input feeds this voice, and the line it reads at the next note. */
+	private lyrics = false
+	private line?: string
 
 	get uuid(): string {
 		return this.#uuid
@@ -131,7 +135,11 @@ export default class OutputSpeechSynthesis extends EventTarget implements IAudio
 	/**
 	 * Speak a note name
 	 */
-	private async speak(text: string, noteNumber: number): Promise<void> {
+	private async speak(
+		text: string,
+		noteNumber: number,
+		rate = this.calculateRate(noteNumber)
+	): Promise<void> {
 		if (!this.config.enabled || this.disposed) {
 			return
 		}
@@ -160,7 +168,7 @@ export default class OutputSpeechSynthesis extends EventTarget implements IAudio
 				this.gain.gain.value = this.config.volume
 				const source = this.context.createBufferSource()
 				source.buffer = buffer
-				source.playbackRate.value = this.calculateRate(noteNumber)
+				source.playbackRate.value = rate
 				source.detune.value = (this.config.pitch - 1) * 1200
 				source.connect(this.gain)
 				source.onended = () => {
@@ -187,7 +195,7 @@ export default class OutputSpeechSynthesis extends EventTarget implements IAudio
 
 		try {
 			const utterance = new SpeechSynthesisUtterance(text)
-			utterance.rate = this.calculateRate(noteNumber)
+			utterance.rate = rate
 			utterance.pitch = this.config.pitch
 			utterance.volume = this.config.volume
 
@@ -235,8 +243,45 @@ export default class OutputSpeechSynthesis extends EventTarget implements IAudio
 	 * @param velocity
 	 */
 	noteOn(noteNumber: number, _velocity?: number): void {
+		if (this.lyrics) {
+			// a line is read once, from its first note; the rest of its notes say nothing
+			const line = this.line
+			this.line = undefined
+			if (line) {
+				void this.speak(line, noteNumber, this.config.rateMultiplier)
+			}
+			return
+		}
 		const noteName = noteNumberToName(noteNumber)
 		void this.speak(noteName, noteNumber)
+	}
+
+	/**
+	 * Read a lyric input's lines instead of note names: each is spoken as its first note sounds,
+	 * at the voice's own rate. Undefined goes back to note names.
+	 */
+	singLyrics(text: string | undefined): void {
+		this.lyrics = text !== undefined
+		this.line =
+			text
+				?.split(/\s+/)
+				.filter((token) => token && token !== "-")
+				.join(" ") || undefined
+		if (
+			this.line &&
+			this.config.enabled &&
+			!this.neuralFailed &&
+			!this.disposed &&
+			typeof Worker !== "undefined" &&
+			typeof AudioContext !== "undefined"
+		) {
+			// ready by the time its first note comes
+			try {
+				this.neural.generate(this.line).catch(() => undefined)
+			} catch {
+				/* the system voice reads it instead */
+			}
+		}
 	}
 
 	/**
@@ -250,7 +295,7 @@ export default class OutputSpeechSynthesis extends EventTarget implements IAudio
 
 	noteOff(_noteNumber: number): void {
 		// Cancel speech if interruption is enabled
-		if (this.config.interruption) {
+		if (this.config.interruption && !this.lyrics) {
 			this.cancelSpeech()
 		}
 	}
