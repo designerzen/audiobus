@@ -271,6 +271,188 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},
+	[OUTPUT_TYPES.MALLETS]: {
+		id: OUTPUT_TYPES.MALLETS,
+		type: "engine",
+		subtype: "instrument",
+		name: "Mallets",
+		description:
+			"Physically modelled marimba, xylophone, glockenspiel, celesta, music box and tubular bells",
+		icon: "/icons/output-mallets.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/ea2f583d0d626fbbc1d06d41df80923f7604b8e5/src/bars.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.BELL_TREE]: {
+		id: OUTPUT_TYPES.BELL_TREE,
+		type: "engine",
+		subtype: "instrument",
+		name: "Bell Tree",
+		description: "Sweep or strike sixteen physically modelled brass bells",
+		icon: "/icons/output-bell-tree.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/ea2f583d0d626fbbc1d06d41df80923f7604b8e5/src/belltree.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.HAND_PERCUSSION]: {
+		id: OUTPUT_TYPES.HAND_PERCUSSION,
+		type: "engine",
+		subtype: "instrument",
+		name: "Hand Percussion",
+		description: "Physically modelled triangles, cowbell, claves and wood blocks",
+		icon: "/icons/output-hand-percussion.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/metalperc.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.KALIMBA]: {
+		id: OUTPUT_TYPES.KALIMBA,
+		type: "engine",
+		subtype: "instrument",
+		name: "Kalimba & Steel Pan",
+		description: "Physically modelled kalimba, mbira, steel drums, agogô and tinkle bells",
+		icon: "/icons/output-kalimba.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/modalinst.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.VIBRAPHONE]: {
+		id: OUTPUT_TYPES.VIBRAPHONE,
+		type: "engine",
+		subtype: "instrument",
+		name: "Vibraphone",
+		description:
+			"Physically modelled aluminium-bar vibraphone with motor-driven butterfly fans and damper pedal",
+		icon: "/icons/output-vibraphone.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/modalinst.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.WORLD_STRINGS]: {
+		id: OUTPUT_TYPES.WORLD_STRINGS,
+		type: "engine",
+		subtype: "instrument",
+		name: "World Strings",
+		description:
+			"Physically modelled sitar, banjo, shamisen and koto with sympathetic resonance",
+		icon: "/icons/output-world-strings.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/modalinst.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.ELECTRIC_PIANO]: {
+		id: OUTPUT_TYPES.ELECTRIC_PIANO,
+		type: "engine",
+		subtype: "instrument",
+		name: "Electric Piano",
+		description: "Physically modelled Rhodes tine piano, Wurlitzer reed piano and Clavinet",
+		icon: "/icons/output-electric-piano.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/tinepiano.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.HARP]: {
+		id: OUTPUT_TYPES.HARP,
+		type: "engine",
+		subtype: "instrument",
+		name: "Concert Harp",
+		description:
+			"Physically modelled 47-string concert harp with spruce soundboard and sympathetic resonance",
+		icon: "/icons/output-harp.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/harp.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.PIANO]: {
+		id: OUTPUT_TYPES.PIANO,
+		type: "engine",
+		subtype: "instrument",
+		name: "Grand Piano",
+		description: "Physically modelled grand piano, bright piano, upright piano and harpsichord",
+		icon: "/icons/output-piano.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/piano.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.FLUTES]: {
+		id: OUTPUT_TYPES.FLUTES,
+		type: "engine",
+		subtype: "instrument",
+		name: "Flutes",
+		description:
+			"Physically modelled concert flute, piccolo, alto and bass flutes, recorders, ocarina and pan flute",
+		icon: "/icons/output-flutes.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/flute.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
+	[OUTPUT_TYPES.REEDS]: {
+		id: OUTPUT_TYPES.REEDS,
+		type: "engine",
+		subtype: "instrument",
+		name: "Reeds",
+		description:
+			"Physically modelled clarinet, soprano, alto, tenor and baritone saxophones, oboe and bassoon",
+		icon: "/icons/output-reeds.svg",
+		category: "Synthesis",
+		attribution: {
+			author: "Jyrki Alakuijala (Pajupilli)",
+			sourceUrl:
+				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/reed.cc",
+			license: "Apache-2.0",
+			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+		}
+	},
 	[OUTPUT_TYPES.HORN]: {
 		id: OUTPUT_TYPES.HORN,
 		type: "engine",

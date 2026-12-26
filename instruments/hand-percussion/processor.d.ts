@@ -1,0 +1,1 @@
+export default function registerHandPercussion(name: string): void

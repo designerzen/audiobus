@@ -29,6 +29,17 @@ export const WAM2 = "wam2" as const
 export const MOOG = "moog" as const
 export const FM = "fm" as const
 export const HORN = "horn" as const
+export const BELL_TREE = "bell-tree" as const
+export const MALLETS = "mallets" as const
+export const HAND_PERCUSSION = "hand-percussion" as const
+export const KALIMBA = "kalimba" as const
+export const VIBRAPHONE = "vibraphone" as const
+export const WORLD_STRINGS = "world-strings" as const
+export const ELECTRIC_PIANO = "electric-piano" as const
+export const HARP = "harp" as const
+export const PIANO = "piano" as const
+export const FLUTES = "flutes" as const
+export const REEDS = "reeds" as const
 export const VIOLIN = "violin" as const
 export const GUITAR = "guitar" as const
 export const ZETA = "zeta" as const
@@ -90,6 +101,17 @@ export type OutputId =
 	| typeof MOOG
 	| typeof FM
 	| typeof HORN
+	| typeof BELL_TREE
+	| typeof MALLETS
+	| typeof HAND_PERCUSSION
+	| typeof KALIMBA
+	| typeof VIBRAPHONE
+	| typeof WORLD_STRINGS
+	| typeof ELECTRIC_PIANO
+	| typeof HARP
+	| typeof PIANO
+	| typeof FLUTES
+	| typeof REEDS
 	| typeof VIOLIN
 	| typeof GUITAR
 	| typeof ZETA

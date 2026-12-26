@@ -91,6 +91,28 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./outputs/output-fm.ts")
 		case OUTPUT_TYPES.HORN:
 			return await import("./outputs/output-horn.ts")
+		case OUTPUT_TYPES.BELL_TREE:
+			return await import("./outputs/output-bell-tree.ts")
+		case OUTPUT_TYPES.MALLETS:
+			return await import("./outputs/output-mallets.ts")
+		case OUTPUT_TYPES.HAND_PERCUSSION:
+			return await import("./outputs/output-hand-percussion.ts")
+		case OUTPUT_TYPES.KALIMBA:
+			return await import("./outputs/output-kalimba.ts")
+		case OUTPUT_TYPES.VIBRAPHONE:
+			return await import("./outputs/output-vibraphone.ts")
+		case OUTPUT_TYPES.WORLD_STRINGS:
+			return await import("./outputs/output-world-strings.ts")
+		case OUTPUT_TYPES.ELECTRIC_PIANO:
+			return await import("./outputs/output-electric-piano.ts")
+		case OUTPUT_TYPES.HARP:
+			return await import("./outputs/output-harp.ts")
+		case OUTPUT_TYPES.PIANO:
+			return await import("./outputs/output-piano.ts")
+		case OUTPUT_TYPES.FLUTES:
+			return await import("./outputs/output-flutes.ts")
+		case OUTPUT_TYPES.REEDS:
+			return await import("./outputs/output-reeds.ts")
 		case OUTPUT_TYPES.VIOLIN:
 			return await import("./outputs/output-violin.ts")
 		case OUTPUT_TYPES.GUITAR:
@@ -350,6 +372,31 @@ export const OUTPUT_FACTORIES: OutputFactory[] = [
 		...requiring("audioWorklet"),
 		create: (options) => createOutput(OUTPUT_TYPES.FM, options)
 	},
+	{
+		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.MALLETS],
+		...requiring("audioWorklet", "webAssembly"),
+		create: (options) => createOutput(OUTPUT_TYPES.MALLETS, options)
+	},
+	{
+		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.BELL_TREE],
+		...requiring("audioWorklet", "webAssembly"),
+		create: (options) => createOutput(OUTPUT_TYPES.BELL_TREE, options)
+	},
+	...[
+		OUTPUT_TYPES.HAND_PERCUSSION,
+		OUTPUT_TYPES.KALIMBA,
+		OUTPUT_TYPES.VIBRAPHONE,
+		OUTPUT_TYPES.WORLD_STRINGS,
+		OUTPUT_TYPES.ELECTRIC_PIANO,
+		OUTPUT_TYPES.HARP,
+		OUTPUT_TYPES.PIANO,
+		OUTPUT_TYPES.FLUTES,
+		OUTPUT_TYPES.REEDS
+	].map((id) => ({
+		...OUTPUT_DEFINITIONS[id],
+		...requiring("audioWorklet", "webAssembly"),
+		create: (options?: Record<string, any>) => createOutput(id, options)
+	})),
 	{
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.HORN],
 		...requiring("audioWorklet"),

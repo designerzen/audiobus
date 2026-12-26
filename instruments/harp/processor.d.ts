@@ -1,0 +1,1 @@
+export default function registerHarp(name: string): void
