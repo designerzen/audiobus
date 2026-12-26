@@ -9,14 +9,15 @@ import {
 	PITCH_BEND,
 	PROGRAM_CHANGE
 } from "../../commands/commands"
-import { EVENT_CHANGE, EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants"
+import { EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants"
 import { getAudioDestination } from "../audio-destination"
 import { loadCaptureWorklet } from "../inputs/load-capture-worklet"
-import { bounded, devicePanel, numberControl } from "../device-controls"
+import { bounded, devicePanel, gadgetFile, gadgetSelect, numberControl } from "../device-controls"
 import { musicalCommand } from "../event-clip"
 import registerFMProcessor from "../../instruments/fm/processor.js"
 import { FM_GENERAL_MIDI_PRESETS, type FMPatch } from "../../instruments/fm/presets"
 import { parseDX7Presets, type DX7Voice } from "../../instruments/fm/dx7"
+import { findFMBank, FM_BANKS, loadFMBank } from "../../instruments/fm/banks"
 
 /** A General MIDI patch or a voice read from a DX7 file. */
 export type FMBankPatch = FMPatch | DX7Voice
@@ -29,12 +30,32 @@ export interface FMOutputSettings {
 	volume: number
 	pitchBendRange: number
 	polyphony: number
+	/** Modulation depth of every voice; 1 plays patches as written. */
+	brightness: number
+	/** Stereo spread of a patch's carriers, 0 for mono. */
+	width: number
+	/** Multipliers of every patch's attack and release times. */
+	attack: number
+	release: number
+	/** Id of a shipped DX7 bank or base64 of a loaded .syx file; empty for General MIDI. */
+	bank: string
 }
+
+const TONE_KEYS = ["brightness", "width", "attack", "release"] as const
+const MAX_BANK_BYTES = 1024 * 1024
+/** Voices a bank can offer, one per MIDI program. */
+const MAX_BANK_VOICES = 128
+
+const decodeBank = (bank: string): DX7Voice[] =>
+	parseDX7Presets(Uint8Array.from(atob(bank), (character) => character.charCodeAt(0))).slice(
+		0,
+		MAX_BANK_VOICES
+	)
 
 /**
  * PhotoSYNTH's DX7-style FM engine with its 128-program General MIDI patch bank.
  * The worklet loads on first connect or note; each MIDI channel is an independent
- * part with its own bend, volume and expression.
+ * part with its own bend, volume, expression, modulation wheel and brightness (CC 74).
  */
 export default class OutputFM extends EventTarget implements IAudioOutput {
 	readonly uuid = `Output-FM-${crypto.randomUUID()}`
@@ -51,6 +72,8 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 	private volumes = new Float32Array(PARTS).fill(1)
 	private expressions = new Float32Array(PARTS).fill(1)
 	private bends = new Float32Array(PARTS)
+	private modulations = new Float32Array(PARTS)
+	private brightnesses = new Float32Array(PARTS).fill(1)
 	private bank: readonly FMBankPatch[] = FM_GENERAL_MIDI_PRESETS
 	private sentPatches: (FMBankPatch | undefined)[] = Array(PARTS).fill(undefined)
 	/** Programs chosen by MIDI on one channel; unset channels follow the preset setting. */
@@ -63,7 +86,9 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 	private destroyed = false
 	private generation = 0
 	private gui?: HTMLElement
-	private presetSelect?: HTMLSelectElement
+	private refreshGui?: () => void
+	/** Set while a shipped bank downloads; notes wait for it so they play the right patch. */
+	private bankLoading?: Promise<void>
 
 	constructor(options: {
 		audioContext: AudioContext
@@ -72,6 +97,11 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		volume?: number
 		pitchBendRange?: number
 		polyphony?: number
+		brightness?: number
+		width?: number
+		attack?: number
+		release?: number
+		bank?: string
 	}) {
 		super()
 		if (!options?.audioContext) {
@@ -82,7 +112,23 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 			preset: Math.round(bounded(options.preset, 0, 0, 127)),
 			volume: bounded(options.volume, 0.8, 0, 2),
 			pitchBendRange: bounded(options.pitchBendRange, 2, 0, 24),
-			polyphony: Math.round(bounded(options.polyphony, 16, 1, 64))
+			polyphony: Math.round(bounded(options.polyphony, 16, 1, 64)),
+			brightness: bounded(options.brightness, 1, 0, 2),
+			width: bounded(options.width, 0.5, 0, 1),
+			attack: bounded(options.attack, 1, 0.25, 4),
+			release: bounded(options.release, 1, 0.25, 4),
+			bank: ""
+		}
+		if (options.bank) {
+			const { preset } = this.settings
+			try {
+				this.selectBank(options.bank)
+				this.settings.preset = this.bankLoading
+					? preset
+					: Math.min(preset, this.bank.length - 1)
+			} catch (error) {
+				console.warn("FM could not restore its saved DX7 bank", error)
+			}
 		}
 		this.output = this.context.createGain()
 		this.output.gain.value = this.settings.volume
@@ -105,12 +151,20 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 	}
 	configure(patch: Partial<FMOutputSettings>): void {
 		const settings = this.settings
+		if (typeof patch.bank === "string" && patch.bank !== settings.bank) {
+			this.selectBank(patch.bank)
+		}
 		if (patch.preset !== undefined) {
 			// Choosing a preset here applies to every channel
 			this.programs.fill(undefined)
 		}
 		settings.preset = Math.round(
-			bounded(patch.preset, settings.preset, 0, this.bank.length - 1)
+			bounded(
+				patch.preset,
+				settings.preset,
+				0,
+				this.bankLoading ? MAX_BANK_VOICES - 1 : this.bank.length - 1
+			)
 		)
 		settings.volume = bounded(patch.volume, settings.volume, 0, 2)
 		settings.pitchBendRange = bounded(patch.pitchBendRange, settings.pitchBendRange, 0, 24)
@@ -119,45 +173,96 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 			settings.polyphony = polyphony
 			this.post({ type: "polyphony", value: polyphony })
 		}
-		this.output.gain.value = settings.volume
-		if (this.presetSelect) {
-			this.presetSelect.value = String(settings.preset)
+		const tone = this.tone
+		for (const key of TONE_KEYS) {
+			const [min, max] = key === "width" ? [0, 1] : key === "brightness" ? [0, 2] : [0.25, 4]
+			settings[key] = bounded(patch[key], settings[key], min, max)
 		}
+		if (TONE_KEYS.some((key) => settings[key] !== tone[key])) {
+			this.post({ type: "tone", value: this.tone })
+		}
+		this.output.gain.value = settings.volume
+		this.refreshGui?.()
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 	}
 	loadPreset(program: number): void {
 		this.configure({ preset: program })
 	}
-	/** Replaces the patch bank, e.g. with voices from a DX7 file; an empty bank restores General MIDI. */
-	setPresets(bank: readonly FMBankPatch[]): void {
+	private get tone(): Pick<FMOutputSettings, (typeof TONE_KEYS)[number]> {
+		const { brightness, width, attack, release } = this.settings
+		return { brightness, width, attack, release }
+	}
+	/** Switches to General MIDI, a shipped bank or a saved file; shipped banks finish loading later. */
+	private selectBank(source: string): void {
+		const shipped = findFMBank(source)
+		if (!shipped) {
+			this.useBank(source ? decodeBank(source) : [], source)
+			return
+		}
+		this.useBank([], source)
+		const loading = loadFMBank(shipped)
+			.then(
+				(voices) => {
+					if (this.bankLoading === loading) {
+						this.bank = voices
+						this.settings.preset = Math.min(this.settings.preset, voices.length - 1)
+					}
+				},
+				(error) => {
+					// The choice is kept, so the bank returns next time; General MIDI plays meanwhile
+					console.warn(`FM could not load the ${shipped.name} bank`, error)
+				}
+			)
+			.finally(() => {
+				if (this.bankLoading === loading && !this.destroyed) {
+					this.bankLoading = undefined
+					this.refreshGui?.()
+					this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
+				}
+			})
+		this.bankLoading = loading
+	}
+	/** Resolves once the selected bank is ready to play. */
+	async ready(): Promise<void> {
+		while (this.bankLoading) {
+			await this.bankLoading
+		}
+	}
+	private useBank(bank: readonly FMBankPatch[], source: string): void {
 		this.allNotesOff()
+		this.bankLoading = undefined
 		this.bank = bank.length ? bank : FM_GENERAL_MIDI_PRESETS
+		this.settings.bank = source
 		this.settings.preset = 0
 		this.programs.fill(undefined)
-		if (this.presetSelect) {
-			this.fillPresets(this.presetSelect)
-		}
+	}
+	/** Replaces the patch bank for this session; an empty bank restores General MIDI. */
+	setPresets(bank: readonly FMBankPatch[]): void {
+		this.useBank(bank, "")
+		this.refreshGui?.()
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 	}
-	/** Loads a DX7 .syx single voice or 32-voice bank and returns the names of its voices. */
+	/**
+	 * Loads a DX7 .syx single voice or 32-voice bank and returns the names of its voices.
+	 * The file is saved with the device's options.
+	 */
 	async loadDX7File(file: Blob | ArrayBuffer | ArrayBufferView): Promise<string[]> {
-		if (file instanceof Blob && file.size > 1024 * 1024) {
+		if (file instanceof Blob && file.size > MAX_BANK_BYTES) {
 			throw new Error("DX7 files must be smaller than 1 MB.")
 		}
-		const voices = parseDX7Presets(file instanceof Blob ? await file.arrayBuffer() : file)
-		this.setPresets(voices)
+		const data = file instanceof Blob ? await file.arrayBuffer() : file
+		const voices = parseDX7Presets(data).slice(0, MAX_BANK_VOICES)
+		const bytes = ArrayBuffer.isView(data)
+			? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+			: new Uint8Array(data)
+		let binary = ""
+		for (let offset = 0; offset < bytes.length; offset += 8192) {
+			binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+		}
+		this.useBank(voices, btoa(binary))
+		this.refreshGui?.()
+		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 		return voices.map((voice) => voice.name)
-	}
-	private fillPresets(select: HTMLSelectElement): void {
-		select.replaceChildren(
-			...this.presets.map(({ program, name }) => {
-				const item = document.createElement("option")
-				item.value = String(program)
-				item.textContent = `${program + 1}. ${name}`
-				return item
-			})
-		)
-		select.value = String(this.settings.preset)
 	}
 	private post(message: Record<string, unknown>): void {
 		if (this.node) {
@@ -186,7 +291,7 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 				numberOfInputs: 0,
 				numberOfOutputs: 1,
 				outputChannelCount: [2],
-				processorOptions: { polyphony: this.settings.polyphony }
+				processorOptions: { polyphony: this.settings.polyphony, tone: this.tone }
 			})
 			node.connect(this.output)
 			this.node = node
@@ -195,6 +300,12 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 				this.postGain(part)
 				if (this.bends[part]) {
 					this.post({ type: "bend", part, value: this.bends[part] })
+				}
+				if (this.modulations[part]) {
+					this.post({ type: "mod", part, value: this.modulations[part] })
+				}
+				if (this.brightnesses[part] !== 1) {
+					this.post({ type: "brightness", part, value: this.brightnesses[part] })
 				}
 			}
 			for (const message of this.pending.splice(0)) {
@@ -219,7 +330,7 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		if (this.context.state === "suspended") {
 			await this.context.resume()
 		}
-		await this.initialize()
+		await Promise.all([this.initialize(), this.ready()])
 		if (!this.destroyed && generation === this.generation) {
 			this.connected = true
 		}
@@ -235,6 +346,14 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		if (command.type === MIDI_STOP || command.type === PLAYBACK_STOP) {
 			this.allNotesOff()
 			return
+		}
+		if (this.bankLoading) {
+			// Commands resume in the order they arrived; a stop in the meantime drops them
+			const generation = this.generation
+			await this.ready()
+			if (generation !== this.generation) {
+				return
+			}
 		}
 		if (!this.isConnected) {
 			return
@@ -328,7 +447,14 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 				}
 			}
 			this.bends[part] = 0
+			this.modulations[part] = 0
 			this.post({ type: "panic", part })
+		} else if (controller === 1) {
+			this.modulations[part] = bounded(value, 0, 0, 127) / 127
+			this.post({ type: "mod", part, value: this.modulations[part], time })
+		} else if (controller === 74) {
+			this.brightnesses[part] = 2 ** ((bounded(value, 64, 0, 127) - 64) / 48)
+			this.post({ type: "brightness", part, value: this.brightnesses[part], time })
 		} else if (controller === 7 || controller === 11) {
 			;(controller === 7 ? this.volumes : this.expressions)[part] =
 				bounded(value, 127, 0, 127) / 127
@@ -350,6 +476,7 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		this.sustained.clear()
 		this.released.clear()
 		this.bends.fill(0)
+		this.modulations.fill(0)
 		// Notes still waiting for the worklet must never start
 		this.pending.length = 0
 		this.sentPatches.fill(undefined)
@@ -360,41 +487,123 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 			return this.gui
 		}
 		const gui = devicePanel()
-		const label = document.createElement("label")
-		const select = document.createElement("select")
-		this.fillPresets(select)
-		select.addEventListener(EVENT_CHANGE, () => this.loadPreset(Number(select.value)))
-		label.append("Instrument ", select)
-		gui.append(label)
-		numberControl(
-			gui,
-			"Volume",
-			this.settings.volume,
-			0,
-			2,
-			(volume) => {
-				this.configure({ volume })
-			},
-			0.01
-		)
-		numberControl(
-			gui,
-			"Pitch bend (semitones)",
-			this.settings.pitchBendRange,
-			0,
-			24,
-			(pitchBendRange) => {
-				this.configure({ pitchBendRange })
+		const status = document.createElement("p")
+		status.setAttribute("role", "status")
+		const createInstrument = () =>
+			gadgetSelect(
+				"Instrument",
+				this.presets.map(({ program, name }) => ({
+					name: `${program + 1}. ${name}`,
+					value: String(program)
+				})),
+				String(this.settings.preset),
+				(value) => {
+					if (Number(value) !== this.settings.preset) {
+						this.loadPreset(Number(value))
+					}
+				}
+			)
+		const GENERAL_MIDI = "general-midi"
+		const FILE = "file"
+		const bankChoice = () =>
+			this.bank === FM_GENERAL_MIDI_PRESETS && !this.settings.bank
+				? GENERAL_MIDI
+				: (findFMBank(this.settings.bank)?.id ?? FILE)
+		const createBank = () =>
+			gadgetSelect(
+				"Sound bank",
+				[
+					{ name: "General MIDI", value: GENERAL_MIDI },
+					...FM_BANKS.map(({ id, name }) => ({ name: `DX7: ${name}`, value: id })),
+					...(bankChoice() === FILE ? [{ name: "Loaded DX7 file", value: FILE }] : [])
+				],
+				bankChoice(),
+				(value) => {
+					if (value !== bankChoice() && value !== FILE) {
+						status.textContent = ""
+						this.configure({ bank: value === GENERAL_MIDI ? "" : value })
+					}
+				}
+			)
+		let bankSelect = createBank()
+		let shownFile = bankChoice() === FILE
+		gui.append(bankSelect.host)
+		let shownBank = this.bank
+		let instrument = createInstrument()
+		gui.append(instrument.host)
+		const inputs = new Map<
+			Exclude<keyof FMOutputSettings, "preset" | "bank">,
+			HTMLInputElement
+		>()
+		const slider = (
+			key: Exclude<keyof FMOutputSettings, "preset" | "bank">,
+			title: string,
+			min: number,
+			max: number,
+			step = 1
+		) => {
+			inputs.set(
+				key,
+				numberControl(
+					gui,
+					title,
+					this.settings[key],
+					min,
+					max,
+					(value) => this.configure({ [key]: value }),
+					step
+				)
+			)
+		}
+		slider("volume", "Volume", 0, 2, 0.01)
+		slider("brightness", "Brightness", 0, 2, 0.01)
+		slider("width", "Stereo width", 0, 1, 0.01)
+		slider("attack", "Attack time (×)", 0.25, 4, 0.05)
+		slider("release", "Release time (×)", 0.25, 4, 0.05)
+		slider("pitchBendRange", "Pitch bend (semitones)", 0, 24)
+		slider("polyphony", "Voices per channel", 1, 64)
+		const file = gadgetFile("Load DX7 sounds (.syx)", ".syx", ([chosen]) => {
+			void this.loadDX7File(chosen).then(
+				(names) => {
+					status.textContent = `Loaded ${names.length} DX7 ${names.length === 1 ? "voice" : "voices"} from ${chosen.name}.`
+				},
+				(error) => {
+					status.textContent = error instanceof Error ? error.message : String(error)
+				}
+			)
+		})
+		gui.append(file.host)
+		gui.append(status)
+		this.refreshGui = () => {
+			const choice = bankChoice()
+			if (shownFile !== (choice === FILE)) {
+				shownFile = choice === FILE
+				const next = createBank()
+				bankSelect.host.replaceWith(next.host)
+				bankSelect = next
+			} else {
+				bankSelect.set(choice)
 			}
-		)
-		this.presetSelect = select
+			if (shownBank !== this.bank) {
+				shownBank = this.bank
+				const next = createInstrument()
+				instrument.host.replaceWith(next.host)
+				instrument = next
+			} else {
+				instrument.set(String(this.settings.preset))
+			}
+			for (const [key, input] of inputs) {
+				input.value = String(this.settings[key])
+			}
+		}
+		this.refreshGui()
 		this.gui = gui
 		return gui
 	}
 	async destroyGui(): Promise<void> {
 		this.gui?.remove()
 		this.gui = undefined
-		this.presetSelect = undefined
+		this.refreshGui = undefined
 	}
 	destroy(): void {
 		if (this.destroyed) {

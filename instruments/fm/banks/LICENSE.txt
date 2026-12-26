@@ -1,0 +1,48 @@
+DX7 voice banks: sources and licences
+=====================================
+
+opendx7.syx
+  Original voices by Keith Adler, exported from OpenDX7
+  (https://github.com/keithadler/opendx7). MIT License, reproduced below.
+  The INIT VOICE entry was left out.
+
+dehli-musikk.syx
+  Original voices by Benjamin Dehli
+  (https://github.com/benjamindehli/Yamaha-DX7-Patches). GPL-3.0.
+  Repacked without the unused INIT VOICE slots.
+
+All other banks
+  Selected from the DX-PEOPLE patch archive compiled by Glenn Scott, in the
+  ZiCWeb edition by Jean-Philippe Civade. Its readme describes the archive as
+  "over 7500 Public Domain synthesizer patches" and asks readers to "give these
+  patches away FREE". Individual authors are mostly not recorded.
+  The voice data is unchanged, but the voices were regrouped by kind. Voices
+  matching Yamaha or known commercial cartridges were left out, as were INIT
+  and near-silent voices.
+  Source files: DG1, DG2, DJW001, ANALOG3, MARTY1, B1, GRAK, FORRICK, THINGS,
+  FRANK1, WEIRD1, WEIRD3, ATSU_4, ATSU_5, WYATT, BASSICS, BANK0024, LONNIE2,
+  BANK14, SPLITS (.SYX).
+
+-------------------------------------------------------------------------------
+OpenDX7
+MIT License
+
+Copyright (c) 2026 Keith Adler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -47,50 +47,191 @@ export default function registerFMProcessor(config) {
 
 	const TAU = Math.PI * 2
 	const amplitude = (level) => (level <= 0 ? 0 : 2 ** ((level - 99) / 8))
+	/** Samples between updates of pitch, modulation depth and DX7 envelope slopes. */
+	const CONTROL_FRAMES = 16
+	/** Stolen and retriggered voices fade over this many samples instead of clicking. */
+	const STEAL_FRAMES = 128
+	/** Peak phase deviation in radians of an operator at full level. */
+	const GM_INDEX = 12
+	const DX7_INDEX = TAU * 2
 
-	// Continuous approximations of DX7 envelope timing and level curves. This is
-	// a compatible FM voice renderer, not a bit-exact emulation of the DX7 DAC.
-	class Envelope {
-		constructor(rates, levels, sampleRate, scaling = 0, pitch = false) {
-			this.rates = rates
-			this.levels = levels.map((level) => (pitch ? (level - 50) * 0.96 : amplitude(level)))
-			this.sampleRate = sampleRate
-			this.scaling = scaling
-			this.value = this.levels[3]
-			this.stage = -1
-			this.advance()
+	// DX7 tables and envelope arithmetic follow Google's Apache-2.0 msfa engine:
+	// https://github.com/google/music-synthesizer-for-android
+	// Levels are in the DX7's log domain, where one unit doubles the amplitude.
+	const LOW_LEVELS = [0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46]
+	const VELOCITIES = [
+		0, 70, 86, 97, 106, 114, 121, 126, 132, 138, 142, 148, 152, 156, 160, 163, 166, 170, 173,
+		174, 178, 181, 184, 186, 189, 190, 194, 196, 198, 200, 202, 205, 206, 209, 211, 214, 216,
+		218, 220, 222, 224, 225, 227, 229, 230, 232, 233, 235, 237, 238, 240, 241, 242, 243, 244,
+		246, 246, 248, 249, 250, 251, 252, 253, 254
+	]
+	const EXPONENTIAL_SCALING = [
+		0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 19, 23, 27, 33, 39, 47, 56, 66, 80, 94, 110, 126,
+		142, 158, 174, 190, 206, 222, 238, 250
+	]
+	const LOW_PITCHES = [
+		-128, -116, -104, -95, -85, -76, -68, -61, -56, -52, -49, -46, -43, -41, -39, -37, -35, -33
+	]
+	const HIGH_PITCHES = [35, 38, 40, 43, 46, 49, 53, 58, 65, 73, 82, 92, 103, 115, 127]
+	const PITCH_RATES = [
+		1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15,
+		16, 16, 17, 18, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 33, 34, 36, 37, 38, 39,
+		41, 42, 44, 46, 47, 49, 51, 53, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 79, 82, 85,
+		88, 91, 94, 98, 102, 106, 110, 115, 120, 125, 130, 135, 141, 147, 153, 159, 165, 171, 178,
+		185, 193, 202, 211, 232, 243, 254, 255
+	]
+	const PITCH_SENSITIVITIES = [0, 10, 20, 33, 55, 92, 153, 255]
+	const AMP_SENSITIVITIES = [0, 0.2588, 0.4274, 1]
+
+	const outputLevel = (level) => (level < 20 ? LOW_LEVELS[level] : level + 28)
+	const semitonesOfPitchLevel = (level) =>
+		(level < 18 ? LOW_PITCHES[level] : level > 84 ? HIGH_PITCHES[level - 85] : level - 50) *
+		0.375
+	const lfoHertz = (speed) => {
+		if (speed < 64) {
+			return Math.max(0.0625, speed * 0.16)
 		}
-		advance() {
-			this.stage++
-			if (this.stage > 3) {
-				return
-			}
-			this.target = this.levels[this.stage]
-			this.remaining = Math.max(
-				1,
-				Math.round(
-					this.sampleRate *
-						0.004 *
-						2 ** ((99 - this.rates[this.stage] - this.scaling) / 8)
+		const above = speed - 64
+		return 11.25 + above * 0.85 + above * above * 0.0068
+	}
+	/** Keyboard level scaling of one DX7 operator, in output level steps. */
+	const levelScaling = (op, note) => {
+		const offset = note - op.breakpoint - 17
+		const right = offset >= 0
+		const group = Math.trunc((Math.abs(offset) + 1) / 3)
+		const depth = right ? op.rightDepth : op.leftDepth
+		const curve = right ? op.rightCurve : op.leftCurve
+		const scale =
+			curve === 0 || curve === 3
+				? (group * depth * 329) >> 12
+				: (EXPONENTIAL_SCALING[Math.min(group, 32)] * depth * 329) >> 15
+		return curve < 2 ? -scale : scale
+	}
+	/** Level of one DX7 operator after key scaling and velocity, 32 steps per output level. */
+	const operatorLevel = (op, note, velocity) => {
+		const level = Math.min(127, outputLevel(op.output) + levelScaling(op, note))
+		const touch = VELOCITIES[Math.min(63, Math.round(velocity * 127) >> 1)] - 239
+		return Math.max(0, level * 32 + (((op.velocitySensitivity * touch + 7) >> 3) << 4))
+	}
+
+	// Four rates and levels. Decays fall at a constant dB rate and attacks rise quickly
+	// from a raised floor, slowing as they near full level.
+	class DX7Envelope {
+		constructor(op, note, velocity, sampleRate, tone) {
+			const level = operatorLevel(op, note, velocity)
+			const rateScale =
+				(op.rateScaling * Math.min(31, Math.max(0, Math.trunc(note / 3) - 7))) >> 3
+			this.sampleRate = sampleRate
+			this.tone = tone
+			this.slopes = op.rates.map((rate) => {
+				const steps = Math.min(63, ((rate * 41) >> 6) + rateScale)
+				return (
+					(((4 + (steps & 3)) * 2 ** (2 + (steps >> 2))) / 2 ** 24) * (44100 / sampleRate)
 				)
+			})
+			this.levels = op.levels.map((value) =>
+				op.output === 0
+					? 0
+					: Math.max(0, ((outputLevel(value) >> 1) * 64 + level - 4256) / 256)
 			)
-			this.step = (this.target - this.value) / this.remaining
+			this.peak = Math.max(...this.levels.map((value) => this.gain(value)))
+			this.level = this.levels[3]
+			this.value = this.gain(this.level)
+			this.enter(0)
+		}
+		gain(level) {
+			return level <= 0.07 ? 0 : 2 ** (level - 15)
+		}
+		enter(stage) {
+			this.stage = stage
+			this.holding = false
+			this.target = this.levels[stage]
+			this.rising = this.target > this.level
+			this.slope =
+				this.slopes[stage] /
+				(stage === 3 ? this.tone.release : stage === 0 ? this.tone.attack : 1)
+			let frames = 0
+			if (this.rising) {
+				this.level = Math.min(this.target, Math.max(this.level, 6.7))
+				for (let level = this.level; level < this.target;) {
+					const next = Math.min(this.target, Math.floor(level) + 1)
+					frames += (next - level) / ((17 - Math.floor(level)) * this.slope)
+					level = next
+				}
+			} else {
+				frames = (this.level - this.target) / this.slope
+			}
+			if (stage === 3) {
+				frames = Math.min(frames, 20 * this.sampleRate)
+			}
+			this.left = Math.ceil(frames)
+			this.counter = 0
+			this.step = 0
 		}
 		release() {
 			if (this.stage < 3) {
-				this.stage = 2
-				this.advance()
+				this.enter(3)
 			}
 		}
+		get remaining() {
+			return this.holding ? 0 : this.left + this.counter
+		}
 		next() {
-			if (this.remaining > 0) {
-				this.value += this.step
-				if (--this.remaining === 0) {
-					this.value = this.target
-					if (this.stage < 2) {
-						this.advance()
+			if (this.holding) {
+				return this.value
+			}
+			if (this.counter === 0) {
+				while (this.left === 0) {
+					if (this.stage >= 2) {
+						this.value = this.gain(this.level)
+						this.holding = true
+						return this.value
 					}
+					this.enter(this.stage + 1)
 				}
+				const frames = Math.min(CONTROL_FRAMES, this.left)
+				this.left -= frames
+				if (this.left === 0) {
+					this.level = this.target
+				} else if (this.rising) {
+					this.level = Math.min(
+						this.target,
+						this.level + frames * this.slope * (17 - Math.floor(this.level))
+					)
+				} else {
+					this.level = Math.max(this.target, this.level - frames * this.slope)
+				}
+				this.counter = frames
+				this.step = (this.gain(this.level) - this.value) / frames
+			}
+			this.counter--
+			this.value += this.step
+			return this.value
+		}
+	}
+
+	/** Pitch envelope in semitones, advanced once per control period. */
+	class DX7PitchEnvelope {
+		constructor(patch, sampleRate) {
+			this.levels = patch.pitchLevels.map(semitonesOfPitchLevel)
+			this.steps = patch.pitchRates.map(
+				(rate) => ((PITCH_RATES[rate] / 21.3) * 12 * CONTROL_FRAMES) / sampleRate
+			)
+			this.value = this.levels[3]
+			this.stage = 0
+		}
+		release() {
+			this.stage = 3
+		}
+		next() {
+			const target = this.levels[this.stage]
+			const step = this.steps[this.stage]
+			this.value =
+				this.value < target
+					? Math.min(target, this.value + step)
+					: Math.max(target, this.value - step)
+			if (this.value === target && this.stage < 2) {
+				this.stage++
 			}
 			return this.value
 		}
@@ -99,12 +240,13 @@ export default function registerFMProcessor(config) {
 	// Time-based envelopes are used only by the original GM bank. Imported DX7
 	// operators continue through the rate/level envelope above.
 	class GMEnvelope {
-		constructor(settings, sampleRate) {
+		constructor(settings, sampleRate, tone) {
 			this.settings = settings
+			this.tone = tone
 			this.sampleRate = sampleRate
 			this.value = 0
 			this.stage = 0
-			this.start(settings.attack, 1)
+			this.start(settings.attack * tone.attack, 1)
 		}
 		start(seconds, target) {
 			this.target = target
@@ -119,7 +261,7 @@ export default function registerFMProcessor(config) {
 				return
 			}
 			this.stage = 3
-			this.start(this.settings.release, 0)
+			this.start(this.settings.release * this.tone.release, 0)
 		}
 		next() {
 			if (this.remaining > 0) {
@@ -137,27 +279,36 @@ export default function registerFMProcessor(config) {
 		}
 	}
 
+	/** Stereo position of each carrier: a centred body with the rest spread around it. */
+	const carrierPans = (count) =>
+		Array.from({ length: count }, (_, index) => {
+			if (count === 1) {
+				return 0
+			}
+			const place = count % 2 ? index : index + 1
+			return ((place % 2 ? -1 : 1) * Math.ceil(place / 2)) / Math.floor(count / 2)
+		})
+
 	class FMVoice {
-		constructor(patch, note, velocity, sampleRate, time = 0) {
+		constructor(patch, note, velocity, sampleRate, time, tone, part) {
 			this.patch = patch
-			this.note = note
 			this.velocity = velocity
 			this.sampleRate = sampleRate
+			this.tone = tone
+			this.part = part
+			this.left = 0
+			this.right = 0
 			this.age = 0
+			this.pitch = 1
+			this.fade = 0
 			this.released = false
+			this.dx7 = !patch.operators[0].envelope
 			this.algorithm = FM_ALGORITHMS[patch.algorithm]
-			this.lfoStep = this.lfoFrequency / sampleRate
+			this.pans = carrierPans(this.algorithm.carriers.length)
 			this.feedback = patch.feedback ? 2 ** (patch.feedback - 7) * TAU : 0
-			this.pitchEnvelope = new Envelope(
-				patch.pitchRates,
-				patch.pitchLevels,
-				sampleRate,
-				0,
-				true
-			)
 			const fundamental = 440 * 2 ** ((note + patch.transpose - 69) / 12)
 			if (patch.noise) {
-				this.noiseEnvelope = new GMEnvelope(patch.noise.envelope, sampleRate)
+				this.noiseEnvelope = new GMEnvelope(patch.noise.envelope, sampleRate, tone)
 				this.noiseLow = 0
 				this.noiseHigh = 0
 				this.noiseLowAlpha =
@@ -167,141 +318,218 @@ export default function registerFMProcessor(config) {
 					Math.exp((-TAU * Math.min(sampleRate * 0.45, patch.noise.high)) / sampleRate)
 				this.noiseSeed = 1234567 + note * 7919
 			}
-			this.lfoPhase = patch.lfoSync ? 0 : (time * this.lfoFrequency) % 1
-			this.randomLFO = 0
-			this.ops = patch.operators.map((op) => {
-				const distance = note - (op.breakpoint + 21)
-				const curve = distance < 0 ? op.leftCurve : op.rightCurve
-				const depth = distance < 0 ? op.leftDepth : op.rightDepth
-				const spread = Math.abs(distance) / 36
-				const scaling =
-					depth *
-					(curve === 1 || curve === 2 ? spread * spread : spread) *
-					(curve < 2 ? -1 : 1)
-				const ratio = op.formant
-					? Math.max(1, Math.round(op.formant / fundamental))
-					: (op.ratio ?? (op.coarse || 0.5) * (1 + op.fine / 100))
-				const frequency =
-					(op.fixedHz ??
-						(op.fixed
-							? 10 ** ((op.coarse % 4) + op.fine / 100)
-							: fundamental * ratio)) *
-					2 ** ((op.detune * 3) / 1200)
-				return {
-					frequency,
-					phase: patch.sync ? 0 : (time * frequency) % 1,
-					value: 0,
-					previous: 0,
-					level:
-						op.output === 0
-							? 0
-							: (op.gain ?? 1) *
-								amplitude(Math.min(99, op.output + scaling)) *
-								(1 + ((velocity - 1) * op.velocitySensitivity) / 7),
-					envelope: op.envelope
-						? new GMEnvelope(op.envelope, sampleRate)
-						: new Envelope(
-								op.rates,
-								op.levels,
-								sampleRate,
-								(Math.max(0, note - 21) * op.rateScaling) / 24
-							)
+			let lfoFrequency
+			if (this.dx7) {
+				this.pitchEnvelope = new DX7PitchEnvelope(patch, sampleRate)
+				lfoFrequency = lfoHertz(patch.lfoSpeed)
+				const rest = 99 - patch.lfoDelay
+				const rate = (16 + (rest & 15)) << (1 + (rest >> 4))
+				this.lfoDelay = patch.lfoDelay ? 85.25 / rate : 0
+				this.lfoFade = patch.lfoDelay ? 85.25 / Math.max(128, rate & 0xff80) : 0
+				this.pitchDepth =
+					((patch.pitchDepth / 99) * PITCH_SENSITIVITIES[patch.pitchSensitivity] * 12) /
+					255
+			} else {
+				lfoFrequency = 0.0625 * 2 ** (patch.lfoSpeed / 10)
+				this.lfoDelay = (patch.lfoDelay / 99) * 3
+				this.lfoFade = 0.5
+				this.pitchDepth = (((patch.pitchDepth / 99) * patch.pitchSensitivity) / 7) * 12
+			}
+			this.lfoStep = lfoFrequency / sampleRate
+			this.lfoPhase = patch.lfoSync ? 0 : (time * lfoFrequency) % 1
+			this.randomLFO = Math.random() * 2 - 1
+			this.ops = patch.operators.map((op) =>
+				this.dx7
+					? this.dx7Operator(op, note, fundamental, time)
+					: this.gmOperator(op, note, fundamental, time)
+			)
+			this.limitBandwidth()
+			this.control(true)
+		}
+		gmOperator(op, note, fundamental, time) {
+			const distance = note - (op.breakpoint + 21)
+			const curve = distance < 0 ? op.leftCurve : op.rightCurve
+			const depth = distance < 0 ? op.leftDepth : op.rightDepth
+			const spread = Math.abs(distance) / 36
+			const scaling =
+				depth *
+				(curve === 1 || curve === 2 ? spread * spread : spread) *
+				(curve < 2 ? -1 : 1)
+			const ratio = op.formant ? Math.max(1, Math.round(op.formant / fundamental)) : op.ratio
+			const frequency = (op.fixedHz ?? fundamental * ratio) * 2 ** ((op.detune * 3) / 1200)
+			const level =
+				op.gain *
+				amplitude(Math.min(99, op.output + scaling)) *
+				(1 + ((this.velocity - 1) * op.velocitySensitivity) / 7)
+			return {
+				frequency,
+				phase: this.patch.sync ? 0 : (time * frequency) % 1,
+				value: 0,
+				previous: 0,
+				level,
+				ampSensitivity: op.ampSensitivity / 3,
+				index: level * GM_INDEX,
+				radians: GM_INDEX,
+				envelope: new GMEnvelope(op.envelope, this.sampleRate, this.tone)
+			}
+		}
+		dx7Operator(op, note, fundamental, time) {
+			const base = op.fixed
+				? 10 ** ((op.coarse % 4) + op.fine / 100)
+				: fundamental * (op.coarse || 0.5) * (1 + op.fine / 100)
+			// Detune narrows from about 2 cents a step in the bass to under 1 in the treble
+			const pitch = Math.max(1, Math.log2(base))
+			const detune = op.fixed
+				? Math.max(0, op.detune) * 0.0008
+				: (0.0209 / 7) * Math.exp(-0.396 * pitch) * pitch * op.detune
+			const frequency = base * 2 ** detune
+			const envelope = new DX7Envelope(op, note, this.velocity, this.sampleRate, this.tone)
+			return {
+				frequency,
+				phase: this.patch.sync ? 0 : (time * frequency) % 1,
+				value: 0,
+				previous: 0,
+				level: 1,
+				ampSensitivity: AMP_SENSITIVITIES[op.ampSensitivity],
+				index: envelope.peak * DX7_INDEX,
+				radians: DX7_INDEX,
+				envelope
+			}
+		}
+		/**
+		 * Carson's rule puts the last strong sideband at carrier + (index + 1) x modulator.
+		 * Caps each modulator's index there, so high notes darken instead of aliasing.
+		 */
+		limitBandwidth() {
+			const nyquist = this.sampleRate / 2
+			for (const op of this.ops) {
+				op.limit = Infinity
+				if (op.frequency >= nyquist) {
+					op.level = 0
+				}
+			}
+			this.algorithm.matrix.forEach((sources, target) => {
+				for (const source of sources) {
+					const op = this.ops[source]
+					if (source > target && op.index > 0) {
+						const highest = (nyquist - this.ops[target].frequency) / op.frequency - 1
+						op.limit = Math.min(op.limit, Math.max(0, highest) / op.index)
+					}
 				}
 			})
 		}
-		get lfoFrequency() {
-			return 0.0625 * 2 ** (this.patch.lfoSpeed / 10)
+		/** Updates everything that moves slowly enough not to need every sample. */
+		control(first = false) {
+			const p = this.patch
+			const seconds = this.age / this.sampleRate
+			const sinceDelay = seconds - this.lfoDelay
+			this.lfoGain =
+				sinceDelay < 0 ? 0 : this.lfoFade ? Math.min(1, sinceDelay / this.lfoFade) : 1
+			let semitones = this.part.bend + this.lfoValue() * this.lfoGain * this.pitchDepth
+			if (this.part.mod) {
+				semitones += this.part.mod * 0.5 * Math.sin(TAU * 5.5 * seconds)
+			}
+			if (this.pitchEnvelope) {
+				semitones += this.pitchEnvelope.next()
+			}
+			if (p.pitchSweep) {
+				const { start, end, seconds: length } = p.pitchSweep
+				semitones += end + (start - end) * Math.exp((-6 * seconds) / length)
+			}
+			this.pitch = 2 ** (semitones / 12) / this.sampleRate
+			const brightness = this.tone.brightness * this.part.brightness
+			for (const op of this.ops) {
+				const depth = op.radians * Math.min(brightness, op.limit)
+				op.depth = first ? depth : op.depth + (depth - op.depth) * 0.1
+			}
 		}
 		release() {
+			if (this.released) {
+				return
+			}
 			this.released = true
-			this.releaseAge = this.age
-			this.pitchEnvelope.release()
+			this.pitchEnvelope?.release()
 			this.ops.forEach((op) => op.envelope.release())
 			this.noiseEnvelope?.release()
 		}
-		get finished() {
-			return (
-				this.released &&
-				(!this.noiseEnvelope || this.noiseEnvelope.remaining === 0) &&
-				this.algorithm.carriers.every((i) => this.ops[i].envelope.remaining === 0)
-			)
-		}
-		next(bend = 0) {
-			const p = this.patch
-			const phase = this.lfoPhase
-			let lfo
-			switch (p.lfoWave) {
-				case 0:
-					lfo = 1 - 4 * Math.abs(phase - 0.5)
-					break
-				case 1:
-					lfo = 1 - 2 * phase
-					break
-				case 2:
-					lfo = 2 * phase - 1
-					break
-				case 3:
-					lfo = phase < 0.5 ? 1 : -1
-					break
-				case 5:
-					lfo = this.randomLFO
-					break
-				default:
-					lfo = Math.sin(TAU * phase)
+		/** Samples until every sounding part of a released voice is done. */
+		get remaining() {
+			let remaining = this.noiseEnvelope?.remaining ?? 0
+			for (const i of this.algorithm.carriers) {
+				remaining = Math.max(remaining, this.ops[i].envelope.remaining)
 			}
+			return remaining
+		}
+		lfoValue() {
+			const phase = this.lfoPhase
+			switch (this.patch.lfoWave) {
+				case 0:
+					return 1 - 4 * Math.abs(phase - 0.5)
+				case 1:
+					return 1 - 2 * phase
+				case 2:
+					return 2 * phase - 1
+				case 3:
+					return phase < 0.5 ? 1 : -1
+				case 5:
+					return this.randomLFO
+				default:
+					return Math.sin(TAU * phase)
+			}
+		}
+		/** Renders one sample into `left` and `right`; returns false once the voice is over. */
+		next() {
+			const p = this.patch
+			if (this.age && this.age % CONTROL_FRAMES === 0) {
+				this.control()
+			}
+			const ampLFO = p.ampDepth
+				? (this.lfoValue() + 1) * 0.5 * this.lfoGain * (p.ampDepth / 99)
+				: 0
 			this.lfoPhase += this.lfoStep
 			if (this.lfoPhase >= 1) {
 				this.lfoPhase %= 1
 				this.randomLFO = Math.random() * 2 - 1
 			}
-			const delay = (p.lfoDelay / 99) * 3
-			const lfoGain = Math.max(0, Math.min(1, (this.age / this.sampleRate - delay) * 2))
-			const sweep = p.pitchSweep
-				? p.pitchSweep.end +
-					(p.pitchSweep.start - p.pitchSweep.end) *
-						Math.exp((-6 * this.age) / (this.sampleRate * p.pitchSweep.seconds))
-				: 0
-			const pitch =
-				2 **
-				((bend +
-					sweep +
-					this.pitchEnvelope.next() +
-					((((lfo * lfoGain * p.pitchDepth) / 99) * p.pitchSensitivity) / 7) * 12) /
-					12)
+			const { ops } = this
+			const { carriers, matrix } = this.algorithm
 			for (let i = 5; i >= 0; i--) {
-				const op = this.ops[i]
+				const op = ops[i]
 				let modulation = 0
-				for (const source of this.algorithm.matrix[i]) {
-					const input = this.ops[source]
+				const sources = matrix[i]
+				for (let j = 0; j < sources.length; j++) {
+					const source = sources[j]
+					const input = ops[source]
 					modulation +=
 						source <= i
 							? (input.value + input.previous) * 0.5 * this.feedback
-							: input.value * 12
+							: input.value * input.depth
 				}
-				const ampMod =
-					1 -
-					(lfo + 1) *
-						0.5 *
-						lfoGain *
-						(p.ampDepth / 99) *
-						(p.operators[i].ampSensitivity / 3)
 				op.previous = op.value
 				op.value =
-					Math.sin(TAU * op.phase + modulation) * op.envelope.next() * op.level * ampMod
-				op.phase = (op.phase + (op.frequency * pitch) / this.sampleRate) % 1
+					Math.sin(TAU * op.phase + modulation) *
+					op.envelope.next() *
+					op.level *
+					(1 - ampLFO * op.ampSensitivity)
+				op.phase += op.frequency * this.pitch
+				op.phase -= Math.floor(op.phase)
 			}
 			this.age++
-			let sample = 0
-			for (const carrier of this.algorithm.carriers) {
-				sample += this.ops[carrier].value
+			let middle = 0
+			let side = 0
+			for (let i = 0; i < carriers.length; i++) {
+				const value = ops[carriers[i]].value
+				middle += value
+				side += value * this.pans[i]
 			}
-			sample /= this.algorithm.carriers.length
+			middle /= carriers.length
+			side *= (this.tone.width * 0.6) / carriers.length
 			if (this.noiseEnvelope) {
 				this.noiseSeed = (Math.imul(this.noiseSeed, 1664525) + 1013904223) | 0
 				const white = this.noiseSeed / 2147483648
 				this.noiseLow += this.noiseLowAlpha * (white - this.noiseLow)
 				this.noiseHigh += this.noiseHighAlpha * (white - this.noiseLow - this.noiseHigh)
-				sample += this.noiseHigh * p.noise.gain * this.velocity * this.noiseEnvelope.next()
+				middle += this.noiseHigh * p.noise.gain * this.velocity * this.noiseEnvelope.next()
 			}
 			if (p.tremolo) {
 				const phase = (this.age / this.sampleRate) * p.tremolo.rate
@@ -310,23 +538,33 @@ export default function registerFMProcessor(config) {
 						? 0
 						: 1
 					: (1 - Math.cos(TAU * phase)) * 0.5
-				sample *= 1 - wave * p.tremolo.depth
+				const gain = 1 - wave * p.tremolo.depth
+				middle *= gain
+				side *= gain
 			}
+			let left = middle + side
+			let right = middle - side
 			if (p.drive) {
-				sample = Math.tanh(sample * (1 + p.drive)) / Math.tanh(1 + p.drive)
+				const drive = 1 + p.drive
+				const scale = 1 / Math.tanh(drive)
+				left = Math.tanh(left * drive) * scale
+				right = side ? Math.tanh(right * drive) * scale : left
 			}
-			// Fade even patches with a non-zero final envelope level to silence on release.
-			let remaining = 0
+			let gain = 0.25 * (p.gain ?? 1) * (p.levelTrim ?? 1)
+			let alive = true
 			if (this.released) {
-				for (const i of this.algorithm.carriers) {
-					remaining = Math.max(remaining, this.ops[i].envelope.remaining)
-				}
+				// Fade even patches with a non-zero final envelope level to silence on release.
+				const { remaining } = this
+				gain *= Math.min(1, remaining / 128)
+				alive = remaining > 0
 			}
-			if (this.released && this.noiseEnvelope) {
-				remaining = Math.max(remaining, this.noiseEnvelope.remaining)
+			if (this.fade) {
+				gain *= --this.fade / STEAL_FRAMES
+				alive &&= this.fade > 0
 			}
-			const releaseGain = this.released ? Math.min(1, remaining / 128) : 1
-			return sample * 0.25 * (p.gain ?? 1) * (p.levelTrim ?? 1) * releaseGain
+			this.left = left * gain
+			this.right = right * gain
+			return alive
 		}
 	}
 
@@ -334,6 +572,14 @@ export default function registerFMProcessor(config) {
 		constructor(options) {
 			super()
 			this.polyphony = options?.processorOptions?.polyphony ?? 16
+			// Shared by every voice, so changes reach notes that are already sounding.
+			this.tone = {
+				brightness: 1,
+				attack: 1,
+				release: 1,
+				width: 0,
+				...options?.processorOptions?.tone
+			}
 			// One part per MIDI channel; each owns its voices, bend and mix level.
 			this.parts = new Map()
 			this.activeParts = new Set()
@@ -349,12 +595,14 @@ export default function registerFMProcessor(config) {
 					this.eventIndex = 0
 					return
 				}
+				if (data.type === "tone") {
+					Object.assign(this.tone, data.value)
+					return
+				}
 				if (data.type === "polyphony") {
 					this.polyphony = Math.max(1, data.value)
 					for (const part of this.parts.values()) {
-						while (part.voices.size > this.polyphony) {
-							part.voices.delete(part.voices.keys().next().value)
-						}
+						this.steal(part, this.polyphony)
 					}
 					return
 				}
@@ -367,7 +615,9 @@ export default function registerFMProcessor(config) {
 					for (const part of targets) {
 						if (part) {
 							part.voices.clear()
+							part.tails.length = 0
 							part.bend = 0
+							part.mod = 0
 							this.activeParts.delete(part)
 						}
 					}
@@ -382,7 +632,16 @@ export default function registerFMProcessor(config) {
 				}
 				let part = this.parts.get(data.part)
 				if (!part) {
-					part = { id: data.part, voices: new Map(), bend: 0, gain: 1, patch: null }
+					part = {
+						voices: new Map(),
+						tails: [],
+						bend: 0,
+						mod: 0,
+						brightness: 1,
+						gain: 1,
+						level: 1,
+						patch: null
+					}
 					this.parts.set(data.part, part)
 				}
 				// Snapshot the selected patch on receipt, before scheduling. A later
@@ -393,6 +652,9 @@ export default function registerFMProcessor(config) {
 				}
 				if (data.type === "gain") {
 					part.gain = data.value
+					if (!this.activeParts.has(part)) {
+						part.level = data.value
+					}
 					return
 				}
 				if (data.type === "on" && !data.patch) {
@@ -416,6 +678,27 @@ export default function registerFMProcessor(config) {
 				}
 			}
 		}
+		/** Fades out voices until at most `limit` remain, released notes first, then the oldest. */
+		steal(part, limit) {
+			while (part.voices.size > limit) {
+				let victim = part.voices.keys().next().value
+				for (const [note, voice] of part.voices) {
+					if (voice.released) {
+						victim = note
+						break
+					}
+				}
+				this.retire(part, victim)
+			}
+		}
+		retire(part, note) {
+			const voice = part.voices.get(note)
+			if (voice) {
+				voice.fade = STEAL_FRAMES
+				part.tails.push(voice)
+				part.voices.delete(note)
+			}
+		}
 		apply(event) {
 			const part = this.parts.get(event.part)
 			if (!part) {
@@ -427,13 +710,19 @@ export default function registerFMProcessor(config) {
 						break
 					}
 					// A retrigger replaces its own voice, so only a new note steals the oldest.
-					part.voices.delete(event.note)
-					while (part.voices.size >= this.polyphony) {
-						part.voices.delete(part.voices.keys().next().value)
-					}
+					this.retire(part, event.note)
+					this.steal(part, this.polyphony - 1)
 					part.voices.set(
 						event.note,
-						new FMVoice(event.patch, event.note, event.velocity, sampleRate, event.time)
+						new FMVoice(
+							event.patch,
+							event.note,
+							event.velocity,
+							sampleRate,
+							event.time,
+							this.tone,
+							part
+						)
 					)
 					this.activeParts.add(part)
 					break
@@ -442,6 +731,12 @@ export default function registerFMProcessor(config) {
 					break
 				case "bend":
 					part.bend = event.value
+					break
+				case "mod":
+					part.mod = event.value
+					break
+				case "brightness":
+					part.brightness = event.value
 					break
 			}
 		}
@@ -470,22 +765,47 @@ export default function registerFMProcessor(config) {
 				) {
 					this.apply(this.events[this.eventIndex++])
 				}
-				let mix = 0
+				let mixLeft = 0
+				let mixRight = 0
 				for (const part of this.activeParts) {
-					let sample = 0
+					let left = 0
+					let right = 0
 					for (const [note, voice] of part.voices) {
-						sample += voice.next(part.bend)
-						if (voice.finished) {
+						if (!voice.next()) {
 							part.voices.delete(note)
 						}
+						left += voice.left
+						right += voice.right
 					}
-					mix += Math.tanh(sample) * part.gain
-					if (!part.voices.size) {
+					for (let tail = part.tails.length - 1; tail >= 0; tail--) {
+						const voice = part.tails[tail]
+						if (!voice.next()) {
+							part.tails.splice(tail, 1)
+						}
+						left += voice.left
+						right += voice.right
+					}
+					if (part.level !== part.gain) {
+						// Volume and expression glide over about 5 ms so steps do not click
+						const step = 200 / sampleRate
+						part.level =
+							part.level < part.gain
+								? Math.min(part.gain, part.level + step)
+								: Math.max(part.gain, part.level - step)
+					}
+					mixLeft += Math.tanh(left) * part.level
+					mixRight += Math.tanh(right) * part.level
+					if (!part.voices.size && !part.tails.length) {
+						part.level = part.gain
 						this.activeParts.delete(part)
 					}
 				}
-				for (const channel of channels) {
-					channel[i] = mix
+				if (channels.length === 1) {
+					channels[0][i] = (mixLeft + mixRight) * 0.5
+				} else {
+					for (let channel = 0; channel < channels.length; channel++) {
+						channels[channel][i] = channel % 2 ? mixRight : mixLeft
+					}
 				}
 			}
 			if (this.eventIndex === this.events.length) {
