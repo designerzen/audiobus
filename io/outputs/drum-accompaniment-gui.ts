@@ -1,295 +1,301 @@
-import type OutputDrumAccompaniment from "./output-drum-accompaniment.ts"
 import {
-	DRUM_GENRES,
-	type DrumAccompanimentSettings,
-	type DrumGenre
-} from "./drum-accompaniment-settings.ts"
+	createButton,
+	createDrumKitGui,
+	createSelect,
+	createSlider,
+	createSwitch,
+	createToggle,
+	make,
+	type DrumKitGuiHost,
+	type DrumStudio
+} from "audiobus-output-percussion/gui"
+import { getDrumGrid } from "../../timing/drum-feel.ts"
+import { getDrumPad, getVoiceHue } from "audiobus-output-percussion"
+import { DRUM_GROOVES } from "../../timing/drum-patterns.ts"
 import { DRUM_COMPRESSOR_PARAMETERS } from "../../effects/drum-compressor.ts"
 import {
-	isPercussionPanningPresetId,
-	PERCUSSION_PANNING_PRESETS
-} from "../../instruments/percussion/percussion-stereo.ts"
-import { createKitPicker } from "audiobus-output-percussion/gui"
-import { gadgetSelect, numberControl } from "../device-controls.ts"
-import {
-	EVENT_CHANGE,
-	EVENT_CLICK,
-	EVENT_INPUT,
-	EVENT_CONFIGURATION_CHANGED
-} from "../../events/event-constants.ts"
+	DRUM_GENRES,
+	DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS,
+	type DrumGenre,
+	type DrumAccompanimentSettings
+} from "./drum-accompaniment-settings.ts"
+import type OutputDrumAccompaniment from "./output-drum-accompaniment.ts"
 
 export interface DrumAccompanimentGui {
 	element: HTMLElement
+	tick(step: number, delay: number): void
+	stop(): void
 	dispose(): void
 }
 
-export function createDrumAccompanimentGui(device: OutputDrumAccompaniment): DrumAccompanimentGui {
-	const element = document.createElement("section")
-	element.className = "drum-accompaniment-gui device-panel"
-	element.setAttribute("aria-label", "Drum accompaniment controls")
-	Object.assign(element.style, {
-		display: "grid",
-		gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 14rem), 1fr))",
-		gap: "0.65rem 1rem",
-		padding: "0.75rem",
-		width: "100%",
-		minWidth: "0",
-		maxWidth: "none",
-		boxSizing: "border-box",
-		containerType: "inline-size"
-	})
-	const heading = document.createElement("h3")
-	heading.textContent = "Drum accompaniment"
-	heading.style.margin = "0"
-	const info = document.createElement("p")
-	info.textContent =
-		"Follows the global transport and tempo. Note activity adds subtle variations."
-	Object.assign(info.style, { margin: "0", fontSize: "0.85em", opacity: "0.75" })
-	element.append(heading, info)
-	const advanced = document.createElement("details")
-	const summary = document.createElement("summary")
-	summary.textContent = "Character & performance"
-	advanced.append(summary)
-	const controls = new Map<
-		keyof DrumAccompanimentSettings,
-		HTMLInputElement | HTMLSelectElement
-	>()
-	const values = new Map<keyof DrumAccompanimentSettings, HTMLOutputElement>()
-	const option = (title: string, value: string): HTMLOptionElement => {
-		const element = document.createElement("option")
-		element.textContent = title
-		element.value = value
-		return element
-	}
+const dynamics = [
+	["energy", "Energy"],
+	["density", "Density"],
+	["feel", "Groove feel"],
+	["swing", "Swing"],
+	["tension", "Tension"],
+	["fillChance", "Fill frequency"],
+	["chaos", "Variation"],
+	["activityResponse", "Activity variations"]
+] as const
 
-	const label = (
-		name: string,
-		control: HTMLElement,
-		parent: HTMLElement = element
-	): HTMLLabelElement => {
-		const row = document.createElement("label")
-		row.style.display = "grid"
-		row.style.gap = "0.25rem"
-		const caption = document.createElement("span")
-		caption.textContent = name
-		row.append(caption, control)
-		parent.append(row)
-		return row
-	}
-	const select = (
-		key: "genre" | "groove",
-		name: string,
-		entries: readonly (readonly [string, string])[]
-	) => {
-		const control = document.createElement("select")
-		control.name = key
-		control.setAttribute("aria-label", name)
-		for (const [value, title] of entries) {
-			control.add(option(title, value))
+const mutes = [
+	["muteKick", "Kick"],
+	["muteSnare", "Snare"],
+	["muteHat", "Hats"],
+	["muteClap", "Clap"]
+] as const
+
+/** The step indicator follows scheduled transport ticks. It never advances the player. */
+export function createDrumAccompanimentGui(
+	device: OutputDrumAccompaniment,
+	host: DrumKitGuiHost
+): DrumAccompanimentGui {
+	const steps = make("div", "ds-steps")
+	const legend = make("div", "ds-legend")
+	steps.setAttribute("aria-hidden", "true")
+	let paintBar = (_bar: number) => {}
+	const counter = make("span", "ds-facts")
+	const timers = new Set<ReturnType<typeof setTimeout>>()
+	let active: Element | undefined
+	let stepCount = 0
+	let currentBar = 0
+	const stop = () => {
+		for (const timer of timers) {
+			clearTimeout(timer)
 		}
-		control.addEventListener(EVENT_CHANGE, () => {
-			if (key === "genre") {
-				device.configure({ genre: control.value as DrumGenre })
-			} else if (key === "groove") {
-				device.configure({ groove: control.value })
-			}
-		})
-		controls.set(key, control)
-		label(name, control)
-		return control
+		timers.clear()
+		active?.removeAttribute("data-current")
+		active = undefined
+		currentBar = 0
+		paintBar(currentBar)
+		counter.textContent = stepCount + " steps per bar"
 	}
-	select(
-		"genre",
-		"Genre",
-		Object.entries(DRUM_GENRES).map(([id, genre]) => [id, genre.title])
-	)
-	const groove = select("groove", "Groove", [])
-	const tuning = document.createElement("select")
-	tuning.name = "tuningNote"
-	tuning.setAttribute("aria-label", "Tuning note")
-	const NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
-	for (let note = 0; note < 128; note++) {
-		tuning.add(
-			option(
-				NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1) + " (" + note + ")",
-				String(note)
-			)
-		)
+	const display = (step: number) => {
+		currentBar = Math.floor(step / stepCount)
+		paintBar(currentBar)
+		active?.removeAttribute("data-current")
+		active = steps.children[step % stepCount]
+		active?.setAttribute("data-current", "")
+		counter.textContent =
+			"Bar " + (currentBar + 1) + " · Step " + ((step % stepCount) + 1) + " / " + stepCount
 	}
-	tuning.addEventListener(EVENT_CHANGE, () =>
-		device.configure({ tuningNote: Number(tuning.value) })
-	)
-	controls.set("tuningNote", tuning)
-	label("Tuning note", tuning)
 
-	for (const [key, name, min, max, step] of [
-		["volume", "Volume", 0, 1, 0.01],
-		["activityResponse", "Activity variations", 0, 1, 0.01],
-		["energy", "Energy", 0, 1, 0.01],
-		["density", "Density", 0, 1, 0.01],
-		["tension", "Tension", 0, 1, 0.01],
-		["fillChance", "Fill frequency", 0, 1, 0.01],
-		["chaos", "Variation", 0, 1, 0.01]
-	] as const) {
-		const input = document.createElement("input")
-		input.name = key
-		input.setAttribute("aria-label", name)
-		input.type = "range"
-		input.min = String(min)
-		input.max = String(max)
-		input.step = String(step)
-		input.addEventListener(EVENT_INPUT, () => device.configure({ [key]: input.valueAsNumber }))
-		const row = label(name, input, key === "volume" ? element : advanced)
-		const output = document.createElement("output")
-		row.append(output)
-		controls.set(key, input)
-		values.set(key, output)
-	}
-	for (const [key, name] of [
-		["rapidPercussion", "Rapid fills & tuplets"],
-		["muteKick", "Mute kick"],
-		["muteSnare", "Mute snare"],
-		["muteHat", "Mute hats"],
-		["muteClap", "Mute clap"]
-	] as const) {
-		const input = document.createElement("input")
-		input.type = "checkbox"
-		input.name = key
-		input.setAttribute("aria-label", name)
-		input.addEventListener(EVENT_CHANGE, () => device.configure({ [key]: input.checked }))
-		const row = label(name, input, advanced)
-		Object.assign(row.style, {
-			display: "flex",
-			alignItems: "center",
-			justifyContent: "space-between"
-		})
-		controls.set(key, input)
-	}
-	const kit = createKitPicker(device.options.kitPreset, (kitPreset) =>
-		device.configure({ kitPreset })
-	)
-	const stereo = gadgetSelect(
-		"Stereo kit",
-		PERCUSSION_PANNING_PRESETS.map((preset) => ({
-			name: preset.title,
-			value: preset.id
-		})),
-		device.options.panningPreset,
-		(value) => {
-			if (isPercussionPanningPresetId(value)) {
-				device.configure({ panningPreset: value })
-			}
+	const createPerformancePanel = (studio: DrumStudio) => {
+		const initial = device.options
+		const updates: Array<(settings: DrumAccompanimentSettings) => void> = []
+		const apply = (patch: Partial<DrumAccompanimentSettings>) => {
+			device.configure(patch)
+			studio.commit()
 		}
-	)
-	advanced.append(kit.element, stereo.host)
-	const gadgetNumbers = (
-		[
-			["feel", "Groove feel", 0, 1, 0.01],
-			["swing", "Swing", 0, 0.45, 0.01],
-			["snareReverb", "Snare room", 0, 1, 0.01]
-		] as const
-	).map(([key, name, min, max, step]) => {
-		const input = numberControl(
-			advanced,
-			name,
-			device.options[key],
-			min,
-			max,
-			(value) => device.configure({ [key]: value }),
-			step
+		const genre = createSelect(
+			"Genre",
+			Object.entries(DRUM_GENRES).map(([value, entry]) => ({
+				name: entry.title,
+				value
+			})),
+			initial.genre,
+			(value) => apply({ genre: value as DrumGenre }),
+			"genre"
 		)
-		input.name = key
-		return { key, input }
-	})
-	const compressor = document.createElement("details")
-	const compressorSummary = document.createElement("summary")
-	compressorSummary.textContent = "Compressor"
-	compressor.append(compressorSummary)
-	const enabled = document.createElement("input")
-	enabled.type = "checkbox"
-	enabled.name = "compressorEnabled"
-	enabled.setAttribute("aria-label", "Enable compressor")
-	enabled.addEventListener(EVENT_CHANGE, () =>
-		device.configure({ compressorEnabled: enabled.checked })
-	)
-	label("Enable compressor", enabled, compressor)
-	controls.set("compressorEnabled", enabled)
-	for (const key of Object.keys(
-		DRUM_COMPRESSOR_PARAMETERS
-	) as (keyof typeof DRUM_COMPRESSOR_PARAMETERS)[]) {
-		const parameter = DRUM_COMPRESSOR_PARAMETERS[key]
-		const input = document.createElement("input")
-		input.type = "range"
-		input.name = key
-		input.setAttribute("aria-label", `Compressor ${parameter.name.toLowerCase()}`)
-		input.min = String(parameter.min)
-		input.max = String(parameter.max)
-		input.step = String(parameter.step)
-		input.addEventListener(EVENT_INPUT, () => device.configure({ [key]: input.valueAsNumber }))
-		const row = label(parameter.name, input, compressor)
-		const output = document.createElement("output")
-		row.append(output)
-		controls.set(key, input)
-		values.set(key, output)
-	}
-	const actions = document.createElement("div")
-	Object.assign(actions.style, { display: "flex", gap: "0.5rem" })
-	const fill = document.createElement("button")
-	fill.type = "button"
-	fill.textContent = "Request fill"
-	fill.addEventListener(EVENT_CLICK, () => device.requestFill())
-	actions.append(fill)
-	element.append(advanced, compressor, actions)
-
-	let lastGenre: DrumGenre | undefined
-	const sync = () => {
-		const settings = device.options
-		if (settings.genre !== lastGenre) {
-			groove.replaceChildren()
-			for (const id of DRUM_GENRES[settings.genre].grooves) {
-				groove.add(
-					option(
-						id
-							.replaceAll("-", " ")
-							.replace(/^./, (character) => character.toUpperCase()),
-						id
-					)
+		const choices = make("div", "ds-select-grid", genre.element)
+		let groove: ReturnType<typeof createSelect> | undefined
+		let lastGenre: DrumGenre | undefined
+		let lastGroove = ""
+		let lastMutes = ""
+		updates.push((settings) => {
+			genre.set(settings.genre)
+			if (lastGenre !== settings.genre) {
+				lastGenre = settings.genre
+				groove?.element.remove()
+				groove = createSelect(
+					"Groove",
+					DRUM_GENRES[settings.genre].grooves.map((value) => ({
+						name: value.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase()),
+						value
+					})),
+					settings.groove,
+					(value) => apply({ groove: value }),
+					"groove"
 				)
+				choices.append(groove.element)
 			}
-			lastGenre = settings.genre
-		}
-		kit.set(settings.kitPreset)
-		stereo.set(settings.panningPreset)
-		for (const { key, input } of gadgetNumbers) {
-			input.value = String(settings[key])
-		}
-		for (const [key, control] of controls) {
-			const value = settings[key]
-			if (control instanceof HTMLInputElement && control.type === "checkbox") {
-				control.checked = Boolean(value)
-			} else {
-				control.value = String(value)
-			}
-			const output = values.get(key)
-			if (Object.hasOwn(DRUM_COMPRESSOR_PARAMETERS, key)) {
-				const parameter =
-					DRUM_COMPRESSOR_PARAMETERS[key as keyof typeof DRUM_COMPRESSOR_PARAMETERS]
-				control.disabled = !settings.compressorEnabled
-				if (output) {
-					output.textContent = `${Number((Number(value) * parameter.scale).toFixed(1))}${parameter.unit === ":1" ? "" : " "}${parameter.unit}`
+			groove?.set(settings.groove)
+			const muted = mutes.map(([key]) => settings[key]).join()
+			if (settings.groove !== lastGroove || muted !== lastMutes) {
+				lastMutes = muted
+				const changed = settings.groove !== lastGroove
+				lastGroove = settings.groove
+				const pattern = DRUM_GROOVES[lastGroove]
+				const grid = getDrumGrid(pattern)
+				stepCount = grid.stepsPerBar
+				if (changed) {
+					stop()
+					steps.replaceChildren(
+						...Array.from({ length: stepCount }, (_, index) => {
+							const marker = make("div", "ds-step")
+							marker.toggleAttribute("data-beat", index % grid.stepsPerBeat === 0)
+							return marker
+						})
+					)
 				}
-			} else if (output) {
-				output.textContent = `${Math.round(Number(value) * 100)}%`
+				const lanes = Object.entries(pattern).flatMap(([part, sequence]) => {
+					const pad = getDrumPad(part === "hat" ? "hatClosed" : part)
+					if (!pad || !Array.isArray(sequence) || !sequence.length) {
+						return []
+					}
+					const mute = mutes.find(([key]) => key.slice(4).toLowerCase() === part)
+					const name = part === "hat" ? "Hats" : pad.name
+					const silent = mute && settings[mute[0]]
+					const marker = () => {
+						const cell = make("span")
+						cell.dataset.hue = ""
+						cell.style.setProperty("--ds-hue", String(getVoiceHue(pad.part)))
+						return cell
+					}
+					const label = marker()
+					label.textContent = name + (silent ? " (muted)" : "")
+					return [{ label, sequence, silent, marker }]
+				})
+				legend.replaceChildren(...lanes.map((lane) => lane.label))
+				const cells = Array.from(steps.children, (step) => {
+					const column = lanes.map((lane) => lane.marker())
+					step.replaceChildren(...column)
+					return column
+				})
+				let lastBar = -1
+				paintBar = (bar) => {
+					if (bar === lastBar) {
+						return
+					}
+					lastBar = bar
+					cells.forEach((column, i) =>
+						column.forEach((cell, row) => {
+							const { sequence, silent } = lanes[row]
+							const velocity = sequence[(bar * stepCount + i) % sequence.length]
+							const strength =
+								!silent && velocity > 0 ? 35 + (65 * velocity) / 255 : 0
+							cell.style.setProperty("--strength", strength + "%")
+						})
+					)
+				}
+				paintBar(currentBar)
+			}
+		})
+		const fill = createButton(
+			"Request fill",
+			() => device.requestFill(),
+			studio.signal,
+			"ds-fill"
+		)
+		const rapid = createSwitch(
+			"Rapid fills & tuplets",
+			initial.rapidPercussion,
+			(rapidPercussion) => apply({ rapidPercussion })
+		)
+		updates.push((settings) => rapid.set(settings.rapidPercussion))
+		const lanes = make("div", "ds-cluster")
+		for (const [key, label] of mutes) {
+			const toggle = createToggle(
+				label,
+				initial[key],
+				(value) => apply({ [key]: value }),
+				"Mute " + label.toLowerCase()
+			)
+			lanes.append(toggle.element)
+			updates.push((settings) => toggle.set(settings[key]))
+		}
+		const params = make("div", "ds-params")
+		for (const [key, label] of dynamics) {
+			const slider = createSlider({
+				name: key,
+				label,
+				unit: "%",
+				value: initial[key] * 100,
+				min: 0,
+				max: key === "swing" ? 45 : 100,
+				step: 1,
+				onInput: (value) => device.configure({ [key]: value / 100 }),
+				onCommit: studio.commit,
+				onReset: () => apply({ [key]: DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS[key] })
+			})
+			params.append(slider.element)
+			updates.push((settings) => slider.set(settings[key] * 100))
+		}
+		const element = make(
+			"div",
+			"ds-groove",
+			choices,
+			make("div", "ds-transport", legend, steps, make("div", "ds-row", counter, fill)),
+			make("p", "ds-hint", "Follows the global transport. Incoming notes shape variations."),
+			make("section", "ds-group", make("h4", "", "Mute pattern parts"), lanes),
+			make("section", "ds-group", make("h4", "", "Feel & variation"), params, rapid.element)
+		)
+		// External percussion devices have no built-in synth or master compressor panel.
+		if (!host.synth) {
+			const controls = make("div", "ds-params")
+			const enabled = createSwitch(
+				"Enable compressor",
+				initial.compressorEnabled,
+				(compressorEnabled) => apply({ compressorEnabled })
+			)
+			enabled.element.querySelector("ui-switch")!.setAttribute("name", "compressorEnabled")
+			updates.push((settings) => enabled.set(settings.compressorEnabled))
+			for (const [name, spec] of Object.entries(DRUM_COMPRESSOR_PARAMETERS)) {
+				const key = name as keyof typeof DRUM_COMPRESSOR_PARAMETERS
+				const slider = createSlider({
+					name,
+					label: spec.name,
+					unit: spec.unit,
+					value: initial[key] * spec.scale,
+					min: spec.min * spec.scale,
+					max: spec.max * spec.scale,
+					step: spec.step * spec.scale,
+					onInput: (value) => device.configure({ [key]: value / spec.scale }),
+					onCommit: studio.commit,
+					onReset: () => apply({ [key]: spec.initial })
+				})
+				controls.append(slider.element)
+				updates.push((settings) => {
+					slider.set(settings[key] * spec.scale)
+					slider.element.toggleAttribute("disabled", !settings.compressorEnabled)
+				})
+			}
+			element.append(make("section", "ds-group", enabled.element, controls))
+		}
+		return {
+			element,
+			sync() {
+				const settings = device.options
+				for (const update of updates) {
+					update(settings)
+				}
 			}
 		}
 	}
-	device.addEventListener(EVENT_CONFIGURATION_CHANGED, sync)
-	sync()
+	const kit = createDrumKitGui({ ...host, createPerformancePanel })
+	kit.element.classList.add("drum-accompaniment-gui")
+	kit.element.setAttribute("aria-label", "Drum accompaniment controls")
 	return {
-		element,
-		dispose: () => {
-			device.removeEventListener(EVENT_CONFIGURATION_CHANGED, sync)
-			element.remove()
+		element: kit.element,
+		tick(step, delay) {
+			if (!Number.isSafeInteger(step) || step < 0 || !Number.isFinite(delay)) {
+				return
+			}
+			if (delay <= 0) {
+				display(step)
+				return
+			}
+			const timer = setTimeout(() => {
+				timers.delete(timer)
+				display(step)
+			}, delay * 1000)
+			timers.add(timer)
+		},
+		stop,
+		dispose() {
+			stop()
+			kit.dispose()
 		}
 	}
 }

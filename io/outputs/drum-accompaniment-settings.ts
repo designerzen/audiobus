@@ -139,6 +139,7 @@ export interface DrumAccompanimentSettings extends DrumCompressorSettings {
 	genre: DrumGenre
 	groove: string
 	tuningNote: number
+	decay: number
 	volume: number
 	activityResponse: number
 	energy: number
@@ -163,6 +164,7 @@ export const DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS: Readonly<DrumAccompanimentSett
 	genre: "funk",
 	groove: "funky-drummer",
 	tuningNote: 36,
+	decay: 1,
 	volume: 0.55,
 	activityResponse: 0.35,
 	energy: 0.6,

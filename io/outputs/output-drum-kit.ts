@@ -16,9 +16,13 @@ import {
 	type DrumKitPresetId
 } from "../../instruments/percussion/drum-kits.ts"
 import { createDrumKitGui, type DrumKitGuiHandle } from "audiobus-output-percussion/gui"
-import { getKitTuningNote } from "audiobus-output-percussion/tuning"
+import { getKitTuningNote, type PercussionTuningSettings } from "audiobus-output-percussion/tuning"
 import type { DrumCompressorSettings } from "audiobus-output-percussion/compressor"
-import type { VoiceCustomization } from "audiobus-output-percussion"
+import type {
+	MasterToneSettings,
+	PercussionRoomSettings,
+	VoiceCustomization
+} from "audiobus-output-percussion"
 import { GENERAL_MIDI_PERCUSSION_NOTES } from "../../timing/percussion-note-map.ts"
 import { bounded } from "../device-controls.ts"
 
@@ -54,10 +58,17 @@ export interface DrumKitSettings {
 	snareReverb: number
 	panningPreset: PercussionPanningPresetId
 	kitPreset: DrumKitPresetId
+	stereoEnabled?: boolean
 	/** Edits to single drums, by part. Only the built-in synth has them. */
 	voices?: Record<string, VoiceCustomization>
 	/** The compressor the whole kit is mixed through. Only the built-in synth has it. */
 	compressor?: DrumCompressorSettings
+	/** Musical tuning, voicing, temperament, concert pitch and expression. */
+	tuningSettings?: PercussionTuningSettings
+	/** Shared stereo room ambience settings. */
+	room?: PercussionRoomSettings
+	/** Master bus EQ, analog drive and lo-fi character settings. */
+	masterTone?: MasterToneSettings
 }
 
 export interface DrumKitOptions extends Partial<DrumKitSettings> {
@@ -110,7 +121,11 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 			...this.settings,
 			...(this.synth && {
 				voices: this.synth.getAllVoiceCustomizations(),
-				compressor: this.synth.getCompressor()
+				stereoEnabled: this.synth.getStereoEnabled(),
+				compressor: this.synth.getCompressor(),
+				tuningSettings: this.synth.getTuningSettings(),
+				room: this.synth.getRoom(),
+				masterTone: this.synth.getMasterTone()
 			})
 		}
 	}
@@ -152,7 +167,14 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 		this.synth?.setSnareReverb(this.settings.snareReverb)
 		this.synth?.setPanningPreset(this.settings.panningPreset)
 		this.synth?.setKitPreset(this.settings.kitPreset)
-		this.synth?.importPreset({ voices: patch.voices, compressor: patch.compressor })
+		this.synth?.importPreset({
+			voices: patch.voices,
+			stereoEnabled: patch.stereoEnabled,
+			compressor: patch.compressor,
+			tuningSettings: patch.tuningSettings,
+			room: patch.room,
+			masterTone: patch.masterTone
+		})
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 	}
 

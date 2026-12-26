@@ -43,6 +43,7 @@ export const OUTPUT_PREVIEWS: Record<string, string> = {
 	"output:notation": "/previews/outputs/output--notation.jpg",
 	"output:vibrator": "/previews/outputs/output--vibrator.jpg",
 	"output:drum-accompaniment": "/previews/outputs/output--drum-accompaniment.jpg",
+	"output:drum-kit": "/previews/devices/output--drum-kit.jpg",
 	"output:console": "/previews/outputs/output--console.jpg",
 	"output:spectrum-analyser": "/previews/outputs/output--spectrum-analyser.jpg",
 	"output:webmidi": "/previews/outputs/output--webmidi.jpg",

@@ -1,4 +1,7 @@
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
+import type { PercussionKitSnapshot } from "audiobus-output-percussion"
+import { sanitizeDrumCompressor } from "audiobus-output-percussion/compressor"
+import { getKitTuningNote } from "audiobus-output-percussion/tuning"
 import type { IAudioOutput } from "./output-interface.ts"
 import type { ControlDescriptor, ControlValue, UiDescriptor } from "control-surface/types"
 import { subscribeControls } from "../component-ui"
@@ -25,7 +28,32 @@ import {
 	type DrumAccompanimentSettings
 } from "./drum-accompaniment-settings.ts"
 
-export interface DrumAccompanimentOptions extends Partial<DrumAccompanimentSettings> {
+const UNIT_RANGE = { min: 0, max: 1, step: 0.01 }
+const PARAMETER_RANGES = {
+	tuningNote: { min: 0, max: 127, step: 1 },
+	decay: { min: 0.1, max: 4, step: 0.1 },
+	volume: UNIT_RANGE,
+	activityResponse: UNIT_RANGE,
+	energy: UNIT_RANGE,
+	density: UNIT_RANGE,
+	tension: UNIT_RANGE,
+	fillChance: UNIT_RANGE,
+	chaos: UNIT_RANGE,
+	swing: { ...UNIT_RANGE, max: 0.45 },
+	feel: UNIT_RANGE,
+	snareReverb: UNIT_RANGE,
+	...DRUM_COMPRESSOR_PARAMETERS
+}
+
+type AccompanimentState = DrumAccompanimentSettings &
+	Partial<
+		Pick<
+			PercussionKitSnapshot,
+			"voices" | "room" | "masterTone" | "tuningSettings" | "stereoEnabled"
+		>
+	>
+
+export interface DrumAccompanimentOptions extends Partial<AccompanimentState> {
 	audioContext: AudioContext
 	mixer?: AudioNode
 	percussionOutput?: IPercussionOutput
@@ -59,24 +87,34 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 	get output(): AudioNode | undefined {
 		return this.synth?.output
 	}
-	get options(): DrumAccompanimentSettings {
-		return { ...this.settings }
+	get options(): AccompanimentState {
+		return {
+			...this.settings,
+			...(this.synth && {
+				voices: this.synth.getAllVoiceCustomizations(),
+				room: this.synth.getRoom(),
+				masterTone: this.synth.getMasterTone(),
+				tuningSettings: this.synth.getTuningSettings(),
+				stereoEnabled: this.synth.getStereoEnabled(),
+				...this.synth.getCompressor()
+			})
+		}
 	}
 	getUiDescriptor(): UiDescriptor {
 		const controls: ControlDescriptor[] = Object.entries(this.settings)
 			.filter(([id]) => !["genre", "groove", "panningPreset", "kitPreset"].includes(id))
 			.map(([id, value]) => {
-				const compressor =
-					DRUM_COMPRESSOR_PARAMETERS[id as keyof typeof DRUM_COMPRESSOR_PARAMETERS]
+				const { min, max, step } =
+					PARAMETER_RANGES[id as keyof typeof PARAMETER_RANGES] ?? UNIT_RANGE
 				return {
 					id,
 					label: id.replace(/([A-Z])/g, " $1"),
 					group: id.startsWith("compressor") ? "Compressor" : "Performance",
 					widget:
 						typeof value === "boolean" ? "toggle" : id === "volume" ? "slider" : "dial",
-					min: compressor?.min ?? 0,
-					max: compressor?.max ?? (id === "tuningNote" ? 127 : id === "swing" ? 0.45 : 1),
-					step: compressor?.step ?? (id === "tuningNote" ? 1 : 0.01),
+					min,
+					max,
+					step,
 					defaultValue:
 						DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS[id as keyof DrumAccompanimentSettings]
 				}
@@ -153,7 +191,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		this.percussion = options.percussionOutput ?? this.synth!
 		this.configure(options)
 	}
-	configure(patch: Partial<DrumAccompanimentSettings>): void {
+	configure(patch: Partial<AccompanimentState>): void {
 		const previous = this.settings
 		const next = { ...previous }
 		if (patch.genre !== undefined && Object.hasOwn(DRUM_GENRES, patch.genre)) {
@@ -171,23 +209,11 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		if (isDrumKitPresetId(patch.kitPreset)) {
 			next.kitPreset = patch.kitPreset
 		}
-		const ranges = {
-			tuningNote: [0, 127],
-			volume: [0, 1],
-			activityResponse: [0, 1],
-			energy: [0, 1],
-			density: [0, 1],
-			tension: [0, 1],
-			fillChance: [0, 1],
-			chaos: [0, 1],
-			swing: [0, 0.45],
-			feel: [0, 1],
-			snareReverb: [0, 1]
-		} as const
-		for (const key of Object.keys(ranges) as (keyof typeof ranges)[]) {
+		for (const key of Object.keys(PARAMETER_RANGES) as (keyof typeof PARAMETER_RANGES)[]) {
 			const value = patch[key]
+			const { min, max } = PARAMETER_RANGES[key]
 			if (value !== undefined && Number.isFinite(value)) {
-				next[key] = Math.max(ranges[key][0], Math.min(ranges[key][1], value))
+				next[key] = Math.max(min, Math.min(max, value))
 			}
 		}
 		for (const key of [
@@ -202,21 +228,19 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 				next[key] = patch[key]
 			}
 		}
-		for (const key of Object.keys(
-			DRUM_COMPRESSOR_PARAMETERS
-		) as (keyof typeof DRUM_COMPRESSOR_PARAMETERS)[]) {
-			const value = patch[key]
-			const { min, max } = DRUM_COMPRESSOR_PARAMETERS[key]
-			if (value !== undefined && Number.isFinite(value)) {
-				next[key] = Math.max(min, Math.min(max, value))
-			}
-		}
 		this.settings = next
 		this.synth?.setVolume(next.volume)
-		this.synth?.setCompressor(next)
+		this.synth?.setCompressor(sanitizeDrumCompressor(next))
 		this.synth?.setSnareReverb(next.snareReverb)
 		this.synth?.setPanningPreset(next.panningPreset)
 		this.synth?.setKitPreset(next.kitPreset)
+		this.synth?.importPreset({
+			voices: patch.voices,
+			tuningSettings: patch.tuningSettings,
+			room: patch.room,
+			masterTone: patch.masterTone,
+			stereoEnabled: patch.stereoEnabled
+		})
 		this.settings.tuningNote = Math.round(this.settings.tuningNote)
 		this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
 		if (previous.genre !== next.genre) {
@@ -233,6 +257,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 			return
 		}
 		this.playing = true
+		this.gui?.tick(tick.step, tick.triggerAt - this.context.currentTime)
 		for (const hit of this.player.render(
 			tick,
 			DRUM_GROOVES[this.settings.groove],
@@ -240,6 +265,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		)) {
 			this.percussion.trigger({
 				...hit,
+				lengthScale: (hit.lengthScale ?? 1) * this.settings.decay,
 				velocity: hit.velocity * (this.synth ? 1 : this.settings.volume)
 			})
 		}
@@ -265,6 +291,7 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 	}
 	stopClock(): void {
 		this.playing = false
+		this.gui?.stop()
 		this.player.reset()
 		this.percussion.allNotesOff()
 	}
@@ -279,7 +306,60 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		this.stopClock()
 	}
 	async createGui(): Promise<HTMLElement> {
-		this.gui ??= createDrumAccompanimentGui(this)
+		this.gui ??= createDrumAccompanimentGui(this, {
+			synth: this.synth,
+			defaultTuningNote: DEFAULT_DRUM_ACCOMPANIMENT_SETTINGS.tuningNote,
+			getOptions: () => {
+				const {
+					volume,
+					tuningNote,
+					decay,
+					snareReverb,
+					kitPreset,
+					panningPreset,
+					...performance
+				} = this.settings
+				return {
+					volume,
+					tuning: tuningNote - getKitTuningNote(),
+					decay,
+					snareReverb,
+					kitPreset,
+					panningPreset,
+					performance: { ...performance, ...this.synth?.getCompressor() }
+				}
+			},
+			configure: ({ tuning, performance, ...patch }) => {
+				// Loading a kit or undoing an edit can replace the compressor directly.
+				this.configure({
+					...performance,
+					...patch,
+					...this.synth?.getCompressor(),
+					...(tuning !== undefined && { tuningNote: getKitTuningNote(tuning) })
+				})
+			},
+			triggerPart: async (part, _note, velocity) => {
+				if (this.context.state === "suspended") {
+					await this.context.resume()
+				}
+				if (this.connected && this.context.state === "running") {
+					this.percussion.trigger({
+						part,
+						velocity: (velocity / 127) * (this.synth ? 1 : this.settings.volume),
+						triggerAt: this.context.currentTime,
+						lengthScale: this.settings.decay,
+						tuningNote: this.settings.tuningNote
+					})
+				}
+			},
+			onConfigChanged: (listener, signal) => {
+				this.addEventListener(EVENT_CONFIGURATION_CHANGED, listener, { signal })
+			},
+			voicesChanged: () => {
+				Object.assign(this.settings, this.synth?.getCompressor())
+				this.dispatchEvent(new Event(EVENT_CONFIGURATION_CHANGED))
+			}
+		})
 		return this.gui.element
 	}
 	async destroyGui(): Promise<void> {
