@@ -1,1 +1,0 @@
-export default function registerMallets(name: string): void

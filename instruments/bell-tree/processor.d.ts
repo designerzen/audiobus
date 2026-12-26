@@ -1,1 +1,0 @@
-export default function registerBellTree(name: string): void

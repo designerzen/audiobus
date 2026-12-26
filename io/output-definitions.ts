@@ -1,3 +1,4 @@
+import { PAJUPILLI_LICENSE_URL } from "audiobus-output-pajupilli/license-url"
 import type { DeviceClassification, DeviceAttribution } from "./device-classification.ts"
 /**
  * Output Definitions
@@ -285,7 +286,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/ea2f583d0d626fbbc1d06d41df80923f7604b8e5/src/bars.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.BELL_TREE]: {
@@ -301,7 +302,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/ea2f583d0d626fbbc1d06d41df80923f7604b8e5/src/belltree.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.HAND_PERCUSSION]: {
@@ -317,7 +318,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/metalperc.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.KALIMBA]: {
@@ -333,7 +334,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/modalinst.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.VIBRAPHONE]: {
@@ -350,7 +351,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/modalinst.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.WORLD_STRINGS]: {
@@ -367,7 +368,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/modalinst.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.ELECTRIC_PIANO]: {
@@ -383,7 +384,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/tinepiano.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.HARP]: {
@@ -400,7 +401,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/harp.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.PIANO]: {
@@ -416,7 +417,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/piano.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.FLUTES]: {
@@ -433,7 +434,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/flute.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.REEDS]: {
@@ -450,7 +451,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 			sourceUrl:
 				"https://github.com/jyrkialakuijala/pajupilli/blob/be6dd19e1d16a1e3fd7cdb31730413336456cc4e/src/reed.cc",
 			license: "Apache-2.0",
-			licenseUrls: [new URL("../instruments/bell-tree/LICENSE.txt", import.meta.url).href]
+			licenseUrls: [PAJUPILLI_LICENSE_URL]
 		}
 	},
 	[OUTPUT_TYPES.HORN]: {
