@@ -268,7 +268,8 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		type: "engine",
 		subtype: "instrument",
 		name: "FM",
-		description: "DX7-style FM synthesizer with 128 General MIDI patches",
+		description:
+			"DX7-style 6-operator FM synthesizer with 128 General MIDI patches, 13 DX7 banks and .syx import",
 		icon: "/icons/device-instrument.svg",
 		category: "Synthesis"
 	},

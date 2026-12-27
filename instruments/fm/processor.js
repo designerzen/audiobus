@@ -158,6 +158,9 @@ export default function registerFMProcessor(config) {
 					frames += (next - level) / ((17 - Math.floor(level)) * this.slope)
 					level = next
 				}
+			} else if (this.target === this.level && stage < 3 && this.level > 0.07) {
+				// On a DX7, equal adjacent levels hold for a duration set by the stage rate.
+				frames = Math.min(10 * this.sampleRate, 1 / this.slope)
 			} else {
 				frames = (this.level - this.target) / this.slope
 			}
@@ -290,7 +293,17 @@ export default function registerFMProcessor(config) {
 		})
 
 	class FMVoice {
-		constructor(patch, note, velocity, sampleRate, time, tone, part) {
+		constructor(
+			patch,
+			note,
+			velocity,
+			sampleRate,
+			time,
+			tone,
+			part,
+			glideFrom = 0,
+			glideTime = 0
+		) {
 			this.patch = patch
 			this.velocity = velocity
 			this.sampleRate = sampleRate
@@ -301,14 +314,28 @@ export default function registerFMProcessor(config) {
 			this.age = 0
 			this.pitch = 1
 			this.fade = 0
+			this.pressure = 0
+			this.glideOffset = glideTime > 0 ? glideFrom : 0
+			this.glideDecay =
+				glideTime > 0 ? Math.exp(-CONTROL_FRAMES / (glideTime * sampleRate * 0.35)) : 0
 			this.released = false
 			this.dx7 = !patch.operators[0].envelope
 			this.algorithm = FM_ALGORITHMS[patch.algorithm]
 			this.pans = carrierPans(this.algorithm.carriers.length)
-			this.feedback = patch.feedback ? 2 ** (patch.feedback - 7) * TAU : 0
+			// DX7 feedback shift (9 - fb) with 2-sample averaging peaks at pi radians at fb=7.
+			this.feedback = patch.feedback ? 2 ** (patch.feedback - 7) * Math.PI : 0
+			this.feedbackScale = 1
+			this.envTone = {
+				get attack() {
+					return tone.attack * part.attack
+				},
+				get release() {
+					return tone.release * part.release
+				}
+			}
 			const fundamental = 440 * 2 ** ((note + patch.transpose - 69) / 12)
 			if (patch.noise) {
-				this.noiseEnvelope = new GMEnvelope(patch.noise.envelope, sampleRate, tone)
+				this.noiseEnvelope = new GMEnvelope(patch.noise.envelope, sampleRate, this.envTone)
 				this.noiseLow = 0
 				this.noiseHigh = 0
 				this.noiseLowAlpha =
@@ -335,6 +362,7 @@ export default function registerFMProcessor(config) {
 				this.lfoFade = 0.5
 				this.pitchDepth = (((patch.pitchDepth / 99) * patch.pitchSensitivity) / 7) * 12
 			}
+			this.lfoFrequency = lfoFrequency
 			this.lfoStep = lfoFrequency / sampleRate
 			this.lfoPhase = patch.lfoSync ? 0 : (time * lfoFrequency) % 1
 			this.randomLFO = Math.random() * 2 - 1
@@ -370,7 +398,7 @@ export default function registerFMProcessor(config) {
 				ampSensitivity: op.ampSensitivity / 3,
 				index: level * GM_INDEX,
 				radians: GM_INDEX,
-				envelope: new GMEnvelope(op.envelope, this.sampleRate, this.tone)
+				envelope: new GMEnvelope(op.envelope, this.sampleRate, this.envTone)
 			}
 		}
 		dx7Operator(op, note, fundamental, time) {
@@ -380,10 +408,10 @@ export default function registerFMProcessor(config) {
 			// Detune narrows from about 2 cents a step in the bass to under 1 in the treble
 			const pitch = Math.max(1, Math.log2(base))
 			const detune = op.fixed
-				? Math.max(0, op.detune) * 0.0008
+				? op.detune * 0.0008
 				: (0.0209 / 7) * Math.exp(-0.396 * pitch) * pitch * op.detune
 			const frequency = base * 2 ** detune
-			const envelope = new DX7Envelope(op, note, this.velocity, this.sampleRate, this.tone)
+			const envelope = new DX7Envelope(op, note, this.velocity, this.sampleRate, this.envTone)
 			return {
 				frequency,
 				phase: this.patch.sync ? 0 : (time * frequency) % 1,
@@ -402,6 +430,7 @@ export default function registerFMProcessor(config) {
 		 */
 		limitBandwidth() {
 			const nyquist = this.sampleRate / 2
+			this.feedbackScale = 1
 			for (const op of this.ops) {
 				op.limit = Infinity
 				if (op.frequency >= nyquist) {
@@ -414,6 +443,14 @@ export default function registerFMProcessor(config) {
 					if (source > target && op.index > 0) {
 						const highest = (nyquist - this.ops[target].frequency) / op.frequency - 1
 						op.limit = Math.min(op.limit, Math.max(0, highest) / op.index)
+					} else if (source <= target && this.feedback > 0) {
+						const ratio = op.frequency / nyquist
+						if (ratio > 0.15) {
+							this.feedbackScale = Math.min(
+								this.feedbackScale,
+								Math.max(0, 1 - (ratio - 0.15) / 0.35)
+							)
+						}
 					}
 				}
 			})
@@ -425,9 +462,24 @@ export default function registerFMProcessor(config) {
 			const sinceDelay = seconds - this.lfoDelay
 			this.lfoGain =
 				sinceDelay < 0 ? 0 : this.lfoFade ? Math.min(1, sinceDelay / this.lfoFade) : 1
-			let semitones = this.part.bend + this.lfoValue() * this.lfoGain * this.pitchDepth
+			const lfo = this.lfoValue()
+			const vibratoWave = this.lfoFrequency >= 0.5 ? lfo : Math.sin(TAU * 5.5 * seconds)
+			const pressure = Math.max(this.part.pressure, this.pressure)
+			let semitones = this.part.bend + lfo * this.lfoGain * this.pitchDepth
+			if (this.glideOffset) {
+				if (!first) {
+					this.glideOffset *= this.glideDecay
+					if (Math.abs(this.glideOffset) < 0.001) {
+						this.glideOffset = 0
+					}
+				}
+				semitones += this.glideOffset
+			}
 			if (this.part.mod) {
-				semitones += this.part.mod * 0.5 * Math.sin(TAU * 5.5 * seconds)
+				semitones += this.part.mod * 0.5 * vibratoWave
+			}
+			if (pressure) {
+				semitones += pressure * 0.25 * vibratoWave
 			}
 			if (this.pitchEnvelope) {
 				semitones += this.pitchEnvelope.next()
@@ -437,7 +489,7 @@ export default function registerFMProcessor(config) {
 				semitones += end + (start - end) * Math.exp((-6 * seconds) / length)
 			}
 			this.pitch = 2 ** (semitones / 12) / this.sampleRate
-			const brightness = this.tone.brightness * this.part.brightness
+			const brightness = this.tone.brightness * this.part.brightness * (1 + pressure * 0.45)
 			for (const op of this.ops) {
 				const depth = op.radians * Math.min(brightness, op.limit)
 				op.depth = first ? depth : op.depth + (depth - op.depth) * 0.1
@@ -483,9 +535,12 @@ export default function registerFMProcessor(config) {
 			if (this.age && this.age % CONTROL_FRAMES === 0) {
 				this.control()
 			}
-			const ampLFO = p.ampDepth
-				? (this.lfoValue() + 1) * 0.5 * this.lfoGain * (p.ampDepth / 99)
-				: 0
+			const ampLFO =
+				p.ampDepth || this.part.mod
+					? (this.lfoValue() + 1) *
+						0.5 *
+						Math.min(1, this.lfoGain * (p.ampDepth / 99) + this.part.mod * 0.35)
+					: 0
 			this.lfoPhase += this.lfoStep
 			if (this.lfoPhase >= 1) {
 				this.lfoPhase %= 1
@@ -493,6 +548,7 @@ export default function registerFMProcessor(config) {
 			}
 			const { ops } = this
 			const { carriers, matrix } = this.algorithm
+			const fbGain = this.feedback * this.feedbackScale
 			for (let i = 5; i >= 0; i--) {
 				const op = ops[i]
 				let modulation = 0
@@ -502,7 +558,7 @@ export default function registerFMProcessor(config) {
 					const input = ops[source]
 					modulation +=
 						source <= i
-							? (input.value + input.previous) * 0.5 * this.feedback
+							? (input.value + input.previous) * 0.5 * fbGain
 							: input.value * input.depth
 				}
 				op.previous = op.value
@@ -578,8 +634,21 @@ export default function registerFMProcessor(config) {
 				attack: 1,
 				release: 1,
 				width: 0,
+				chorus: 0,
+				glide: 0,
 				...options?.processorOptions?.tone
 			}
+			// 1-pole DC blocker coefficient (~12 Hz high-pass) applied per part before saturation.
+			this.dcCoeff = Math.exp((-TAU * 12) / sampleRate)
+			// Dual-tap DX7II-style stereo chorus delay line (~42 ms ring buffer at 48 kHz).
+			this.chorusSize = 2048
+			this.chorusMask = this.chorusSize - 1
+			this.chorusL = new Float32Array(this.chorusSize)
+			this.chorusR = new Float32Array(this.chorusSize)
+			this.chorusWrite = 0
+			this.chorusPhase = 0
+			this.chorusStep = (TAU * 0.45) / sampleRate
+			this.chorusTail = 0
 			// One part per MIDI channel; each owns its voices, bend and mix level.
 			this.parts = new Map()
 			this.activeParts = new Set()
@@ -593,6 +662,7 @@ export default function registerFMProcessor(config) {
 					this.activeParts.clear()
 					this.events.length = 0
 					this.eventIndex = 0
+					this.chorusTail = 0
 					return
 				}
 				if (data.type === "tone") {
@@ -618,8 +688,19 @@ export default function registerFMProcessor(config) {
 							part.tails.length = 0
 							part.bend = 0
 							part.mod = 0
+							part.pressure = 0
+							part.lastNote = null
+							part.dcInL = 0
+							part.dcOutL = 0
+							part.dcInR = 0
+							part.dcOutR = 0
 							this.activeParts.delete(part)
 						}
+					}
+					if (data.part === undefined) {
+						this.chorusL.fill(0)
+						this.chorusR.fill(0)
+						this.chorusTail = 0
 					}
 					if (data.type === "releasePart") {
 						this.parts.delete(data.part)
@@ -637,7 +718,20 @@ export default function registerFMProcessor(config) {
 						tails: [],
 						bend: 0,
 						mod: 0,
+						pressure: 0,
 						brightness: 1,
+						attack: 1,
+						release: 1,
+						chorus: 0,
+						panL: 1,
+						panR: 1,
+						glideTime: null,
+						glideOn: null,
+						lastNote: null,
+						dcInL: 0,
+						dcOutL: 0,
+						dcInR: 0,
+						dcOutR: 0,
 						gain: 1,
 						level: 1,
 						patch: null
@@ -705,13 +799,24 @@ export default function registerFMProcessor(config) {
 				return
 			}
 			switch (event.type) {
-				case "on":
+				case "on": {
 					if (!event.patch) {
 						break
 					}
 					// A retrigger replaces its own voice, so only a new note steals the oldest.
 					this.retire(part, event.note)
 					this.steal(part, this.polyphony - 1)
+					const glideTime =
+						part.glideOn === false
+							? 0
+							: part.glideOn === true
+								? (part.glideTime ?? Math.max(0.05, this.tone.glide))
+								: (part.glideTime ?? this.tone.glide)
+					const glideFrom =
+						glideTime > 0 && part.lastNote !== null && part.lastNote !== event.note
+							? part.lastNote - event.note
+							: 0
+					part.lastNote = event.note
 					part.voices.set(
 						event.note,
 						new FMVoice(
@@ -721,11 +826,14 @@ export default function registerFMProcessor(config) {
 							sampleRate,
 							event.time,
 							this.tone,
-							part
+							part,
+							glideFrom,
+							glideTime
 						)
 					)
 					this.activeParts.add(part)
 					break
+				}
 				case "off":
 					part.voices.get(event.note)?.release()
 					break
@@ -735,8 +843,53 @@ export default function registerFMProcessor(config) {
 				case "mod":
 					part.mod = event.value
 					break
+				case "pressure":
+					part.pressure = event.value
+					break
+				case "polyPressure": {
+					const voice = part.voices.get(event.note)
+					if (voice) {
+						voice.pressure = event.value
+					}
+					break
+				}
 				case "brightness":
 					part.brightness = event.value
+					break
+				case "pan": {
+					const angle = (Math.max(-1, Math.min(1, event.value)) + 1) * Math.PI * 0.25
+					part.panL = Math.cos(angle) * Math.SQRT2
+					part.panR = Math.sin(angle) * Math.SQRT2
+					break
+				}
+				case "attack":
+					part.attack = event.value
+					break
+				case "release":
+					part.release = event.value
+					break
+				case "chorus":
+					part.chorus = event.value
+					break
+				case "glideTime":
+					part.glideTime = event.value
+					break
+				case "glideOn":
+					part.glideOn = event.value
+					break
+				case "resetControllers":
+					part.bend = 0
+					part.mod = 0
+					part.pressure = 0
+					part.brightness = 1
+					part.attack = 1
+					part.release = 1
+					part.chorus = 0
+					part.panL = 1
+					part.panR = 1
+					part.glideTime = null
+					part.glideOn = null
+					part.gain = 1
 					break
 			}
 		}
@@ -747,16 +900,25 @@ export default function registerFMProcessor(config) {
 					channel.fill(0)
 				}
 			}
-			if (!this.activeParts.size && this.eventIndex === this.events.length) {
+			if (
+				!this.activeParts.size &&
+				this.chorusTail === 0 &&
+				this.eventIndex === this.events.length
+			) {
 				return this.running
 			}
 			if (
 				!this.activeParts.size &&
+				this.chorusTail === 0 &&
 				this.events[this.eventIndex].time > currentTime + (frames - 1) / sampleRate
 			) {
 				return this.running
 			}
 			const channels = outputs[0] ?? []
+			const mask = this.chorusMask
+			const baseDelay = sampleRate * 0.011
+			const depthDelay = sampleRate * 0.0035
+			const maxDelay = this.chorusSize - 2
 			for (let i = 0; i < frames; i++) {
 				const time = currentTime + i / sampleRate
 				while (
@@ -767,6 +929,7 @@ export default function registerFMProcessor(config) {
 				}
 				let mixLeft = 0
 				let mixRight = 0
+				let chorusAmount = this.tone.chorus
 				for (const part of this.activeParts) {
 					let left = 0
 					let right = 0
@@ -793,11 +956,61 @@ export default function registerFMProcessor(config) {
 								? Math.min(part.gain, part.level + step)
 								: Math.max(part.gain, part.level - step)
 					}
-					mixLeft += Math.tanh(left) * part.level
-					mixRight += Math.tanh(right) * part.level
+					// Remove DC offset before saturation so feedback patches stay centered.
+					const dcL = left - part.dcInL + this.dcCoeff * part.dcOutL
+					part.dcInL = left
+					part.dcOutL = dcL
+					const dcR = right - part.dcInR + this.dcCoeff * part.dcOutR
+					part.dcInR = right
+					part.dcOutR = dcR
+					mixLeft += Math.tanh(dcL) * part.level * part.panL
+					mixRight += Math.tanh(dcR) * part.level * part.panR
+					if (part.chorus > 0) {
+						chorusAmount = Math.min(1, chorusAmount + part.chorus)
+					}
 					if (!part.voices.size && !part.tails.length) {
 						part.level = part.gain
+						part.dcInL = 0
+						part.dcOutL = 0
+						part.dcInR = 0
+						part.dcOutR = 0
 						this.activeParts.delete(part)
+					}
+				}
+				if (chorusAmount > 0.001 || this.chorusTail > 0) {
+					const write = this.chorusWrite
+					this.chorusL[write] = mixLeft
+					this.chorusR[write] = mixRight
+					this.chorusWrite = (write + 1) & mask
+					const lfoL = Math.sin(this.chorusPhase)
+					const lfoR = Math.cos(this.chorusPhase)
+					this.chorusPhase += this.chorusStep
+					if (this.chorusPhase >= TAU) {
+						this.chorusPhase -= TAU
+					}
+					const delayL = Math.min(maxDelay, baseDelay + depthDelay * lfoL)
+					const delayR = Math.min(maxDelay, baseDelay + depthDelay * lfoR)
+					const readL = write - delayL
+					const idxL = Math.floor(readL)
+					const fracL = readL - idxL
+					const wetL =
+						this.chorusL[idxL & mask] * (1 - fracL) +
+						this.chorusL[(idxL + 1) & mask] * fracL
+					const readR = write - delayR
+					const idxR = Math.floor(readR)
+					const fracR = readR - idxR
+					const wetR =
+						this.chorusR[idxR & mask] * (1 - fracR) +
+						this.chorusR[(idxR + 1) & mask] * fracR
+					const wet = chorusAmount * 0.45
+					const dry = 1 - chorusAmount * 0.15
+					// Cross-blend stereo delay taps for classic DX7II-style width even on mono patches.
+					mixLeft = mixLeft * dry + (wetL * 0.7 + wetR * 0.3) * wet
+					mixRight = mixRight * dry + (wetR * 0.7 + wetL * 0.3) * wet
+					if (this.activeParts.size) {
+						this.chorusTail = Math.ceil(baseDelay + depthDelay) + 64
+					} else if (this.chorusTail > 0) {
+						this.chorusTail--
 					}
 				}
 				if (channels.length === 1) {

@@ -9,7 +9,14 @@ import {
 	PITCH_BEND,
 	PROGRAM_CHANGE
 } from "../../commands/commands"
-import { EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants"
+import { CHANNEL_PRESSURE, POLYPHONIC_PRESSURE } from "../../midi/midi-command-conversion"
+import {
+	EVENT_CLICK,
+	EVENT_CONFIGURATION_CHANGED,
+	EVENT_DRAG_LEAVE,
+	EVENT_DRAG_OVER,
+	EVENT_DROP
+} from "../../events/event-constants"
 import { getAudioDestination } from "../audio-destination"
 import { loadCaptureWorklet } from "../inputs/load-capture-worklet"
 import { bounded, devicePanel, gadgetFile, gadgetSelect, numberControl } from "../device-controls"
@@ -18,6 +25,7 @@ import registerFMProcessor from "../../instruments/fm/processor.js"
 import { FM_GENERAL_MIDI_PRESETS, type FMPatch } from "../../instruments/fm/presets"
 import { parseDX7Presets, type DX7Voice } from "../../instruments/fm/dx7"
 import { findFMBank, FM_BANKS, loadFMBank } from "../../instruments/fm/banks"
+import { createFMAlgorithmDisplay } from "../../instruments/fm/algorithm-diagram"
 
 /** A General MIDI patch or a voice read from a DX7 file. */
 export type FMBankPatch = FMPatch | DX7Voice
@@ -34,6 +42,10 @@ export interface FMOutputSettings {
 	brightness: number
 	/** Stereo spread of a patch's carriers, 0 for mono. */
 	width: number
+	/** Stereo chorus wet level (0 dry, 1 lush DX7II-style ensemble). */
+	chorus: number
+	/** Portamento glide time in seconds between consecutive notes. */
+	glide: number
 	/** Multipliers of every patch's attack and release times. */
 	attack: number
 	release: number
@@ -41,7 +53,15 @@ export interface FMOutputSettings {
 	bank: string
 }
 
-const TONE_KEYS = ["brightness", "width", "attack", "release"] as const
+const TONE_KEYS = ["brightness", "width", "chorus", "glide", "attack", "release"] as const
+const TONE_BOUNDS: Record<(typeof TONE_KEYS)[number], readonly [number, number]> = {
+	brightness: [0, 2],
+	width: [0, 1],
+	chorus: [0, 1],
+	glide: [0, 1],
+	attack: [0.25, 4],
+	release: [0.25, 4]
+}
 const MAX_BANK_BYTES = 1024 * 1024
 /** Voices a bank can offer, one per MIDI program. */
 const MAX_BANK_VOICES = 128
@@ -60,7 +80,8 @@ const decodeBank = (bank: string): DX7Voice[] =>
 export default class OutputFM extends EventTarget implements IAudioOutput {
 	readonly uuid = `Output-FM-${crypto.randomUUID()}`
 	readonly name = "FM"
-	readonly description = "DX7-style FM synthesizer with 128 General MIDI patches"
+	readonly description =
+		"DX7-style 6-operator FM synthesizer with 128 General MIDI patches, 13 DX7 banks and .syx import"
 	readonly isHidden = false
 	readonly requiresConnectionControl = false
 	readonly configurationAffectsNoteRouting = false
@@ -73,7 +94,12 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 	private expressions = new Float32Array(PARTS).fill(1)
 	private bends = new Float32Array(PARTS)
 	private modulations = new Float32Array(PARTS)
+	private pressures = new Float32Array(PARTS)
 	private brightnesses = new Float32Array(PARTS).fill(1)
+	private pans = new Float32Array(PARTS)
+	private attacks = new Float32Array(PARTS).fill(1)
+	private releases = new Float32Array(PARTS).fill(1)
+	private choruses = new Float32Array(PARTS)
 	private bank: readonly FMBankPatch[] = FM_GENERAL_MIDI_PRESETS
 	private sentPatches: (FMBankPatch | undefined)[] = Array(PARTS).fill(undefined)
 	/** Programs chosen by MIDI on one channel; unset channels follow the preset setting. */
@@ -99,6 +125,8 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		polyphony?: number
 		brightness?: number
 		width?: number
+		chorus?: number
+		glide?: number
 		attack?: number
 		release?: number
 		bank?: string
@@ -115,6 +143,8 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 			polyphony: Math.round(bounded(options.polyphony, 16, 1, 64)),
 			brightness: bounded(options.brightness, 1, 0, 2),
 			width: bounded(options.width, 0.5, 0, 1),
+			chorus: bounded(options.chorus, 0.2, 0, 1),
+			glide: bounded(options.glide, 0, 0, 1),
 			attack: bounded(options.attack, 1, 0.25, 4),
 			release: bounded(options.release, 1, 0.25, 4),
 			bank: ""
@@ -175,7 +205,7 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		}
 		const tone = this.tone
 		for (const key of TONE_KEYS) {
-			const [min, max] = key === "width" ? [0, 1] : key === "brightness" ? [0, 2] : [0.25, 4]
+			const [min, max] = TONE_BOUNDS[key]
 			settings[key] = bounded(patch[key], settings[key], min, max)
 		}
 		if (TONE_KEYS.some((key) => settings[key] !== tone[key])) {
@@ -189,8 +219,8 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		this.configure({ preset: program })
 	}
 	private get tone(): Pick<FMOutputSettings, (typeof TONE_KEYS)[number]> {
-		const { brightness, width, attack, release } = this.settings
-		return { brightness, width, attack, release }
+		const { brightness, width, chorus, glide, attack, release } = this.settings
+		return { brightness, width, chorus, glide, attack, release }
 	}
 	/** Switches to General MIDI, a shipped bank or a saved file; shipped banks finish loading later. */
 	private selectBank(source: string): void {
@@ -304,8 +334,23 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 				if (this.modulations[part]) {
 					this.post({ type: "mod", part, value: this.modulations[part] })
 				}
+				if (this.pressures[part]) {
+					this.post({ type: "pressure", part, value: this.pressures[part] })
+				}
 				if (this.brightnesses[part] !== 1) {
 					this.post({ type: "brightness", part, value: this.brightnesses[part] })
+				}
+				if (this.pans[part]) {
+					this.post({ type: "pan", part, value: this.pans[part] })
+				}
+				if (this.attacks[part] !== 1) {
+					this.post({ type: "attack", part, value: this.attacks[part] })
+				}
+				if (this.releases[part] !== 1) {
+					this.post({ type: "release", part, value: this.releases[part] })
+				}
+				if (this.choruses[part]) {
+					this.post({ type: "chorus", part, value: this.choruses[part] })
 				}
 			}
 			for (const message of this.pending.splice(0)) {
@@ -375,6 +420,17 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		}
 		if (command.type === CONTROL_CHANGE) {
 			this.control(part, command.number, command.value, time)
+			return
+		}
+		if (command.type === CHANNEL_PRESSURE) {
+			const pressure = bounded(command.value ?? command.number, 0, 0, 127) / 127
+			this.pressures[part] = pressure
+			this.post({ type: "pressure", part, value: pressure, time })
+			return
+		}
+		if (command.type === POLYPHONIC_PRESSURE) {
+			const pressure = bounded(command.value, 0, 0, 127) / 127
+			this.post({ type: "polyPressure", part, note, value: pressure, time })
 			return
 		}
 		if (command.type === PITCH_BEND) {
@@ -452,9 +508,38 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		} else if (controller === 1) {
 			this.modulations[part] = bounded(value, 0, 0, 127) / 127
 			this.post({ type: "mod", part, value: this.modulations[part], time })
+		} else if (controller === 5) {
+			const seconds = (bounded(value, 0, 0, 127) / 127) ** 2
+			this.post({ type: "glideTime", part, value: seconds, time })
+		} else if (controller === 10) {
+			this.pans[part] = (bounded(value, 64, 0, 127) - 64) / 64
+			this.post({ type: "pan", part, value: this.pans[part], time })
+		} else if (controller === 65) {
+			this.post({ type: "glideOn", part, value: value >= 64, time })
+		} else if (controller === 72) {
+			this.releases[part] = 2 ** ((bounded(value, 64, 0, 127) - 64) / 32)
+			this.post({ type: "release", part, value: this.releases[part], time })
+		} else if (controller === 73) {
+			this.attacks[part] = 2 ** ((bounded(value, 64, 0, 127) - 64) / 32)
+			this.post({ type: "attack", part, value: this.attacks[part], time })
 		} else if (controller === 74) {
 			this.brightnesses[part] = 2 ** ((bounded(value, 64, 0, 127) - 64) / 48)
 			this.post({ type: "brightness", part, value: this.brightnesses[part], time })
+		} else if (controller === 93) {
+			this.choruses[part] = bounded(value, 0, 0, 127) / 127
+			this.post({ type: "chorus", part, value: this.choruses[part], time })
+		} else if (controller === 121) {
+			this.bends[part] = 0
+			this.modulations[part] = 0
+			this.pressures[part] = 0
+			this.brightnesses[part] = 1
+			this.pans[part] = 0
+			this.attacks[part] = 1
+			this.releases[part] = 1
+			this.choruses[part] = 0
+			this.volumes[part] = 1
+			this.expressions[part] = 1
+			this.post({ type: "resetControllers", part, time })
 		} else if (controller === 7 || controller === 11) {
 			;(controller === 7 ? this.volumes : this.expressions)[part] =
 				bounded(value, 127, 0, 127) / 127
@@ -477,10 +562,29 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		this.released.clear()
 		this.bends.fill(0)
 		this.modulations.fill(0)
+		this.pressures.fill(0)
 		// Notes still waiting for the worklet must never start
 		this.pending.length = 0
 		this.sentPatches.fill(undefined)
 		this.post({ type: "panic" })
+	}
+	/** Plays a short musical phrase on channel 16 to preview the current patch. */
+	async audition(): Promise<void> {
+		await this.connect()
+		const start = this.context.currentTime + 0.025
+		for (const [number, offset, duration, velocity] of [
+			[60, 0, 0.35, 92],
+			[64, 0.18, 0.35, 86],
+			[67, 0.36, 0.45, 96],
+			[72, 0.54, 0.75, 104]
+		]) {
+			for (const type of [NOTE_ON, NOTE_OFF]) {
+				await this.sendCommand({
+					...musicalCommand({ type, number, velocity, channel: 16 }),
+					audioTime: start + offset + (type === NOTE_OFF ? duration : 0)
+				})
+			}
+		}
 	}
 	async createGui(): Promise<HTMLElement> {
 		if (this.gui) {
@@ -531,6 +635,7 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 		let shownBank = this.bank
 		let instrument = createInstrument()
 		gui.append(instrument.host)
+
 		const inputs = new Map<
 			Exclude<keyof FMOutputSettings, "preset" | "bank">,
 			HTMLInputElement
@@ -542,27 +647,60 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 			max: number,
 			step = 1
 		) => {
-			inputs.set(
-				key,
-				numberControl(
-					gui,
-					title,
-					this.settings[key],
-					min,
-					max,
-					(value) => this.configure({ [key]: value }),
-					step
-				)
+			const input = numberControl(
+				gui,
+				title,
+				this.settings[key],
+				min,
+				max,
+				(value) => this.configure({ [key]: value }),
+				step
 			)
+			input.dataset.midiControl = key
+			input.setAttribute("aria-label", title)
+			inputs.set(key, input)
 		}
 		slider("volume", "Volume", 0, 2, 0.01)
+
+		// Patch bar: live 6-operator algorithm diagram + prev/next/audition controls.
+		const patchBar = document.createElement("div")
+		patchBar.className = "fm-patch-bar"
+		const diagram = createFMAlgorithmDisplay()
+		const actions = document.createElement("div")
+		actions.className = "fm-patch-actions"
+		const makeButton = (label: string, onClick: () => void | Promise<void>) => {
+			const button = document.createElement("button")
+			button.type = "button"
+			button.textContent = label
+			button.addEventListener(EVENT_CLICK, () => {
+				void onClick()
+			})
+			return button
+		}
+		const stepPreset = (delta: number) => {
+			const total = this.bank.length
+			if (total > 1) {
+				this.loadPreset((this.settings.preset + delta + total) % total)
+			}
+		}
+		actions.append(
+			makeButton("◀ Prev", () => stepPreset(-1)),
+			makeButton("Next ▶", () => stepPreset(1)),
+			makeButton("Audition", () => this.audition())
+		)
+		patchBar.append(diagram.element, actions)
+		gui.append(patchBar)
+
 		slider("brightness", "Brightness", 0, 2, 0.01)
 		slider("width", "Stereo width", 0, 1, 0.01)
+		slider("chorus", "Chorus", 0, 1, 0.01)
+		slider("glide", "Glide (s)", 0, 1, 0.01)
 		slider("attack", "Attack time (×)", 0.25, 4, 0.05)
 		slider("release", "Release time (×)", 0.25, 4, 0.05)
 		slider("pitchBendRange", "Pitch bend (semitones)", 0, 24)
 		slider("polyphony", "Voices per channel", 1, 64)
-		const file = gadgetFile("Load DX7 sounds (.syx)", ".syx", ([chosen]) => {
+
+		const importFile = (chosen: File) => {
 			void this.loadDX7File(chosen).then(
 				(names) => {
 					status.textContent = `Loaded ${names.length} DX7 ${names.length === 1 ? "voice" : "voices"} from ${chosen.name}.`
@@ -571,9 +709,35 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 					status.textContent = error instanceof Error ? error.message : String(error)
 				}
 			)
-		})
+		}
+		const file = gadgetFile("Load DX7 sounds (.syx)", ".syx", ([chosen]) => importFile(chosen))
 		gui.append(file.host)
 		gui.append(status)
+
+		const hint = document.createElement("p")
+		hint.className = "fm-hint"
+		hint.textContent =
+			"CC1 vibrato, CC74 brightness, CC93 chorus, CC5/65 glide, CC10 pan, aftertouch expression. Drop any DX7 .syx bank here."
+		gui.append(hint)
+
+		gui.addEventListener(EVENT_DRAG_OVER, (event) => {
+			if (event.dataTransfer?.types.includes("Files")) {
+				event.preventDefault()
+				gui.classList.add("is-drop-target")
+			}
+		})
+		gui.addEventListener(EVENT_DRAG_LEAVE, () => {
+			gui.classList.remove("is-drop-target")
+		})
+		gui.addEventListener(EVENT_DROP, (event) => {
+			gui.classList.remove("is-drop-target")
+			const chosen = event.dataTransfer?.files?.[0]
+			if (chosen) {
+				event.preventDefault()
+				importFile(chosen)
+			}
+		})
+
 		this.refreshGui = () => {
 			const choice = bankChoice()
 			if (shownFile !== (choice === FILE)) {
@@ -591,6 +755,10 @@ export default class OutputFM extends EventTarget implements IAudioOutput {
 				instrument = next
 			} else {
 				instrument.set(String(this.settings.preset))
+			}
+			const activePatch = this.bank[Math.min(this.bank.length - 1, this.settings.preset)]
+			if (activePatch) {
+				diagram.update(activePatch)
 			}
 			for (const [key, input] of inputs) {
 				input.value = String(this.settings[key])

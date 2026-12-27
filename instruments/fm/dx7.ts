@@ -36,7 +36,7 @@ export interface DX7Voice {
 	transpose: number
 }
 
-const bounded = (value: number, maximum = 99) => Math.min(maximum, value)
+const bounded = (value: number, maximum = 99) => Math.min(maximum, value & 0x7f)
 
 /** Expands one 128-byte bank voice into the 155-byte single voice layout. */
 export const unpackDX7Voice = (packed: Uint8Array): Uint8Array => {
@@ -81,7 +81,7 @@ export const unpackDX7Voice = (packed: Uint8Array): Uint8Array => {
 
 export const decodeDX7Voice = (data: Uint8Array): DX7Voice => ({
 	name:
-		String.fromCharCode(...data.subarray(145, 155))
+		String.fromCharCode(...Array.from(data.subarray(145, 155), (byte) => byte & 0x7f))
 			.replace(/[^\x20-\x7e]/g, " ")
 			.trim() || "Untitled",
 	operators: Array.from({ length: 6 }, (_, index) => {
@@ -98,7 +98,7 @@ export const decodeDX7Voice = (data: Uint8Array): DX7Voice => ({
 			ampSensitivity: bounded(data[p + 14], 3),
 			velocitySensitivity: bounded(data[p + 15], 7),
 			output: bounded(data[p + 16]),
-			fixed: !!data[p + 17],
+			fixed: !!(data[p + 17] & 1),
 			coarse: bounded(data[p + 18], 31),
 			fine: bounded(data[p + 19]),
 			detune: bounded(data[p + 20], 14) - 7
@@ -108,18 +108,21 @@ export const decodeDX7Voice = (data: Uint8Array): DX7Voice => ({
 	pitchLevels: Array.from(data.subarray(130, 134), (v) => bounded(v)),
 	algorithm: bounded(data[134], 31),
 	feedback: bounded(data[135], 7),
-	sync: !!data[136],
+	sync: !!(data[136] & 1),
 	lfoSpeed: bounded(data[137]),
 	lfoDelay: bounded(data[138]),
 	pitchDepth: bounded(data[139]),
 	ampDepth: bounded(data[140]),
-	lfoSync: !!data[141],
+	lfoSync: !!(data[141] & 1),
 	lfoWave: bounded(data[142], 5),
 	pitchSensitivity: bounded(data[143], 7),
 	transpose: bounded(data[144], 48) - 24
 })
 
-/** Reads a DX7 .syx single voice or 32-voice bank, with or without its SysEx wrapper. */
+/**
+ * Reads DX7 .syx single voices (VCED) or 32-voice banks (VMEM), with or without SysEx
+ * wrappers. Skips trailing padding and non-voice DX7II companion messages (ACED/AMEM).
+ */
 export const parseDX7Presets = (input: ArrayBuffer | ArrayBufferView): DX7Voice[] => {
 	const bytes =
 		input instanceof ArrayBuffer
@@ -132,43 +135,59 @@ export const parseDX7Presets = (input: ArrayBuffer | ArrayBufferView): DX7Voice[
 	}
 	const voices: DX7Voice[] = []
 	const decode = (payload: Uint8Array, packed: boolean) => {
-		if (payload.some((value) => value > 127)) {
-			throw new Error("Invalid DX7 data bytes.")
-		}
 		const size = packed ? 128 : 155
-		for (let offset = 0; offset < payload.length; offset += size) {
+		for (let offset = 0; offset + size <= payload.length; offset += size) {
 			const voice = payload.subarray(offset, offset + size)
 			voices.push(decodeDX7Voice(packed ? unpackDX7Voice(voice) : voice))
 		}
 	}
-	if (bytes[0] !== 0xf0) {
+	const firstSysEx = bytes.indexOf(0xf0)
+	if (firstSysEx === -1) {
 		if (![128, 155, 4096].includes(bytes.length)) {
 			throw new Error("Unsupported DX7 file size.")
 		}
 		decode(bytes, bytes.length !== 155)
 	} else {
-		for (let offset = 0; offset < bytes.length; ) {
-			if (bytes[offset] !== 0xf0 || bytes[offset + 1] !== 0x43 || bytes[offset + 2] > 15) {
-				throw new Error("Expected a Yamaha DX7 voice or bank dump.")
+		let foundYamaha = false
+		for (let offset = firstSysEx; offset < bytes.length;) {
+			if (bytes[offset] !== 0xf0) {
+				offset++
+				continue
 			}
-			const format = bytes[offset + 3],
-				size = bytes[offset + 4] * 128 + bytes[offset + 5]
-			if (!((format === 0 && size === 155) || (format === 9 && size === 4096))) {
-				throw new Error("Only DX7 single voices and 32-voice banks are supported.")
-			}
-			const end = offset + 6 + size
-			if (end + 1 >= bytes.length || bytes[end + 1] !== 0xf7) {
+			const eox = bytes.indexOf(0xf7, offset + 1)
+			if (eox === -1) {
 				throw new Error("The DX7 file is truncated.")
 			}
-			const payload = bytes.subarray(offset + 6, end)
-			if (
-				bytes[end] > 127 ||
-				((payload.reduce((sum, value) => sum + value, 0) + bytes[end]) & 127) !== 0
-			) {
-				throw new Error("DX7 checksum failed. The file may be damaged.")
+			const frameLen = eox - offset + 1
+			if (frameLen >= 8 && bytes[offset + 1] === 0x43) {
+				foundYamaha = true
+				const substatus = bytes[offset + 2]
+				const format = bytes[offset + 3]
+				const size = (bytes[offset + 4] & 0x7f) * 128 + (bytes[offset + 5] & 0x7f)
+				if (substatus <= 15 && format === 0 && size === 155 && offset + 6 + 155 < eox) {
+					decode(bytes.subarray(offset + 6, offset + 6 + 155), false)
+				} else if (
+					substatus <= 15 &&
+					format === 9 &&
+					size === 4096 &&
+					offset + 6 + 4096 < eox
+				) {
+					decode(bytes.subarray(offset + 6, offset + 6 + 4096), true)
+				} else if (
+					substatus <= 15 &&
+					((format === 0 && size === 155) || (format === 9 && size === 4096))
+				) {
+					throw new Error("The DX7 file is truncated.")
+				}
 			}
-			decode(payload, format === 9)
-			offset = end + 2
+			offset = eox + 1
+		}
+		if (!voices.length) {
+			throw new Error(
+				foundYamaha
+					? "Only DX7 single voices and 32-voice banks are supported."
+					: "Expected a Yamaha DX7 voice or bank dump."
+			)
 		}
 	}
 	// Unique labels keep duplicate bank names individually selectable in a preset list.
