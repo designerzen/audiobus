@@ -1,1 +1,1 @@
-export default function registerFMProcessor(config: { name: string }): void
+export { default } from "audiobus-output-fm/processor"
