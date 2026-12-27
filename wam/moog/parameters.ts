@@ -96,28 +96,16 @@ export const MOOG_PARAMETERS = {
 		choices: ["Polyphonic", "Mono retrigger", "Mono legato"]
 	}
 }
+/** The front panel's modules, in signal order. */
 export const MOOG_CONTROL_GROUPS = {
-	Oscillators: [
-		"waveform",
-		"octave",
-		"waveform2",
-		"octave2",
-		"detune",
-		"oscillatorMix",
-		"sub",
-		"noise"
-	],
-	Filter: ["frequency", "gain", "keyTracking"],
-	"Filter envelope": [
-		"filterAttack",
-		"filterDecay",
-		"filterSustain",
-		"filterRelease",
-		"filterAmount"
-	],
-	"Amplitude envelope": ["attack", "decay", "sustain", "release", "volume"],
-	Modulation: ["lfoRate", "lfoWaveform", "lfoPitch", "lfoFilter", "lfoAmp"],
-	Performance: ["voiceMode", "glide"]
+	"Oscillator 1": ["waveform", "octave"],
+	"Oscillator 2": ["waveform2", "octave2", "detune"],
+	Mixer: ["oscillatorMix", "sub", "noise"],
+	Filter: ["frequency", "gain", "filterAmount", "keyTracking"],
+	"Filter envelope": ["filterAttack", "filterDecay", "filterSustain", "filterRelease"],
+	"Amplifier envelope": ["attack", "decay", "sustain", "release"],
+	Modulation: ["lfoWaveform", "lfoRate", "lfoPitch", "lfoFilter", "lfoAmp"],
+	Performance: ["voiceMode", "glide", "volume"]
 } satisfies Record<string, (keyof typeof MOOG_PARAMETERS)[]>
 export const MOOG_DESCRIPTOR = {
 	identifier: MOOG_ID,

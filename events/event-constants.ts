@@ -49,6 +49,7 @@ export const EVENT_MIDIMESSAGE = "midimessage"
 export const EVENT_INPUT = "input"
 export const EVENT_CHANGE = "change"
 export const EVENT_CLICK = "click"
+export const EVENT_DOUBLE_CLICK = "dblclick"
 export const EVENT_TOGGLE = "toggle"
 /** accessible-gadgets checkbox and switch value change */
 export const EVENT_CHECKED_CHANGE = "checkedchange"

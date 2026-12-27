@@ -47,6 +47,16 @@ export const loadSliderGadget = async (): Promise<void> => {
 		await import("accessible-gadgets/src/components/slider")
 	}
 }
+export const loadDialGadget = async (): Promise<void> => {
+	if (gadgetsSupported()) {
+		await import("accessible-gadgets/src/components/dial")
+	}
+}
+export const loadSegmentedGadget = async (): Promise<void> => {
+	if (gadgetsSupported()) {
+		await import("accessible-gadgets/src/components/segmented")
+	}
+}
 export const loadSelectGadget = async (): Promise<void> => {
 	if (gadgetsSupported()) {
 		await import("accessible-gadgets/src/components/select")
