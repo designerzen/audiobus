@@ -25,3 +25,4 @@ export { importSVPFile, importUSTXFile, importUFDataFile } from "./import-vocal-
 export { importLMMSFile } from "./import-lmms.ts"
 export { importMuseScoreFile } from "./import-musescore.ts"
 export { importReaperFile } from "./import-reaper.ts"
+export { importAcidFile, isAcidFile, type ImportedArrangement } from "./import-acid.ts"

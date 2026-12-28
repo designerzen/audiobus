@@ -10,6 +10,7 @@ export const SONG_TREE = "song-tree" as const
 export const SION = "sion" as const
 export const SAMPLE_PLAYER = "sample-player" as const
 export const LOOP_PLAYER = "loop-player" as const
+export const TIMELINE = "timeline" as const
 export const LYRIA = "lyria" as const
 export const CHROMATIC_SAMPLER = "chromatic-sampler" as const
 export const ROMPLER = "rompler" as const
@@ -79,6 +80,7 @@ export type OutputId =
 	| typeof SONG_TREE
 	| typeof SAMPLE_PLAYER
 	| typeof LOOP_PLAYER
+	| typeof TIMELINE
 	| typeof LYRIA
 	| typeof CHROMATIC_SAMPLER
 	| typeof ROMPLER

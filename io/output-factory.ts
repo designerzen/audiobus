@@ -53,6 +53,8 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./outputs/output-sample-player")
 		case OUTPUT_TYPES.LOOP_PLAYER:
 			return await import("./outputs/output-loop-player")
+		case OUTPUT_TYPES.TIMELINE:
+			return await import("./outputs/output-timeline")
 		case OUTPUT_TYPES.LYRIA:
 			return await import("./outputs/output-lyria")
 		case OUTPUT_TYPES.HARMONY_SAMPLER:
@@ -321,6 +323,11 @@ export const OUTPUT_FACTORIES: OutputFactory[] = [
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.LOOP_PLAYER],
 		...requiring("webAudio"),
 		create: (options) => createOutput(OUTPUT_TYPES.LOOP_PLAYER, options)
+	},
+	{
+		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.TIMELINE],
+		...requiring("webAudio"),
+		create: (options) => createOutput(OUTPUT_TYPES.TIMELINE, options)
 	},
 	{
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.HARMONY_SAMPLER],

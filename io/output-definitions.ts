@@ -177,6 +177,16 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		category: "Audio",
 		icon: "/icons/output-recorder.svg"
 	},
+	[OUTPUT_TYPES.TIMELINE]: {
+		id: OUTPUT_TYPES.TIMELINE,
+		name: "Timeline",
+		description:
+			"Play ACID projects and DJ mixes as audio clips on a timeline, in time with the transport",
+		type: "engine",
+		subtype: "instrument",
+		category: "Audio",
+		icon: "/icons/output-recorder.svg"
+	},
 	[OUTPUT_TYPES.EVENT_RECORDER]: {
 		id: OUTPUT_TYPES.EVENT_RECORDER,
 		name: "Event Recorder / Looper",

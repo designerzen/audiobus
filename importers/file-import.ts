@@ -81,6 +81,13 @@ export const FILE_IMPORT_FORMATS = [
 		]
 	},
 	{
+		id: "acid",
+		label: "ACID project",
+		kind: "arrangement",
+		extensions: ["acd", "acd-zip", "acd-bak"]
+	},
+	{ id: "dj-mix", label: "DJ mix", kind: "arrangement", extensions: ["awmix"] },
+	{
 		id: "bundle",
 		label: "MIDI / WAM2 bundle",
 		kind: "bundle",
@@ -102,6 +109,11 @@ export interface DetectedImportFile {
 export const IMPORT_FILE_ACCEPT = FILE_IMPORT_FORMATS.flatMap((format) =>
 	format.extensions.map((extension) => `.${extension}`)
 ).join(",")
+/** What a file's name says it is, for deciding what goes together before anything is read */
+export const importFormatByName = (name: string): ImportFormat | undefined =>
+	FILE_IMPORT_FORMATS.find((format) =>
+		format.extensions.some((suffix) => name.toLowerCase().endsWith(`.${suffix}`))
+	)
 const byId = (id: ImportFormatId): ImportFormat =>
 	FILE_IMPORT_FORMATS.find((format) => format.id === id)!
 const decoder = new TextDecoder()
@@ -124,13 +136,22 @@ export async function detectImportFile(file: File): Promise<DetectedImportFile> 
 		}
 		return { format: byId("soundfont") }
 	}
+	const suffix = importFormatByName(file.name)
+	// Projects that carry their audio are read in place too, so are found before the size limit
+	if (suffix?.kind === "arrangement") {
+		return { format: suffix }
+	}
+	if (at(0, 4) === "riff" || at(0, 4) === "PK\x03\x04") {
+		const { detectArrangementFile } = await import("audiobus-timeline/import")
+		const arrangement = await detectArrangementFile(file)
+		if (arrangement) {
+			return { format: byId(arrangement === "mix" ? "dj-mix" : "acid") }
+		}
+	}
 	if (file.size > MAX_MEDIA_BYTES) {
 		throw new Error("Choose a nonempty file up to 64 MB")
 	}
 	const extension = file.name.toLowerCase().split(".").pop() ?? ""
-	const suffix = FILE_IMPORT_FORMATS.find((format) =>
-		format.extensions.some((suffix) => file.name.toLowerCase().endsWith(`.${suffix}`))
-	)
 	const found = (id: ImportFormatId): DetectedImportFile => ({ format: byId(id) })
 	if (at(0, 4) === "MThd") {
 		return found("midi")
@@ -396,7 +417,7 @@ async function readMusicalFile(
 		}
 		default:
 			throw new Error(
-				"This file contains audio or an instrument bundle, rather than note data"
+				"This file contains audio, an audio arrangement or an instrument bundle, rather than note data"
 			)
 	}
 }

@@ -225,7 +225,7 @@ Transformers operate on musical commands before output delivery. Configure their
 | Gates and held notes | **Filter** selects commands; **Probability Gate** thins notes; **Euclidean Gate** pulses held notes; **Latch / Hold** sustains them; **Polyphony Limiter** limits voices. |
 | Phrase and expression | **Randomiser**, **Velocity Shaper**, **Contour Dynamics**, **Melody Shadow**, **Rhythm Weave**, **Ornamenter**, **Phrase Recombiner**, **Emoji** and **Vibrato** reshape pitch, dynamics, rhythm, remembered material or expressive motion. |
 | MIDI routing | **Channeler** selects a channel; **Note Router** splits by pitch/velocity; **Channel Allocator** distributes voices; **Note Mapper** remaps pitches or controllers; **CC Mapper**, **CC Animator** and **CC Stepper** remap or generate controller values. |
-| Playback and AI | **MIDI File Player** plays loaded MIDI; **Magenta Melody** and model-specific continuation/variation processors generate musical material; **Browser AI Harmony** uses browser AI. **Identity** passes commands through. |
+| Playback and AI | **MIDI File Player** plays loaded MIDI or LilyPond (`.ly`) scores with built-in BitMidi and [Mutopia Project](https://www.mutopiaproject.org/) search; **Magenta Melody** and model-specific continuation/variation processors generate musical material; **Browser AI Harmony** uses browser AI. **Identity** passes commands through. |
 
 **Swinger** and **Kill Old Transformer** also have source files and definition entries, but are not explicit cases in the current factory switch. An unknown factory type falls back to Identity; a definition entry alone does not prove that a processor can be instantiated by ID. Inspect the switch before adding saved configurations for these entries.
 
@@ -307,9 +307,18 @@ flowchart TD
 
 ### File formats
 
-Implemented import paths include [MIDI](importers/import-midi-file.ts), [MusicXML](importers/import-musicxml-import.ts), [DAWproject](importers/import-dawproject.ts), [tracker files](importers/import-tracker-file.ts) and [dropped media](importers/dropped-media.ts). Playback also has a shared [MIDI song model](io/midi-song.ts) and MIDI-file input/transformer implementations.
+Implemented import paths include [MIDI](importers/import-midi-file.ts), [LilyPond](importers/import-lilypond.ts), [MusicXML](importers/import-musicxml-import.ts), [DAWproject](importers/import-dawproject.ts), [tracker files](importers/import-tracker-file.ts) and [dropped media](importers/dropped-media.ts). Playback also has a shared [MIDI song model](io/midi-song.ts) (which transparently loads both `.mid` and `.ly` sources), a [Mutopia Project catalogue helper](io/mutopia.ts), and MIDI-file input/transformer implementations.
 
-Export adapters cover [MIDI](exporters/adapter-midi-file.ts), [MusicXML](exporters/adapter-musicxml.ts), [VexFlow notation](exporters/adapter-vexflow.ts), [MIDI Markdown](exporters/adapter-midi-markdown.ts), [DAWproject](exporters/adapter-dawproject.ts) and [MED](exporters/adapter-med-file.ts). Format support is adapter-specific; do not assume lossless round trips or a universal project/audio exporter.
+Export adapters cover [MIDI](exporters/adapter-midi-file.ts), [LilyPond](exporters/adapter-lilypond.ts), [MusicXML](exporters/adapter-musicxml.ts), [VexFlow notation](exporters/adapter-vexflow.ts), [MIDI Markdown](exporters/adapter-midi-markdown.ts), [DAWproject](exporters/adapter-dawproject.ts) and [MED](exporters/adapter-med-file.ts). Format support is adapter-specific; do not assume lossless round trips or a universal project/audio exporter.
+
+[ACID projects](importers/import-acid.ts) (`.acd` and `.acd-zip`, ACID 3 to 7) are audio clips rather than notes, so they load as an [audio arrangement](formats/audio-arrangement.ts) and are not part of `importMusicalFile` or the note exporters. `detectImportFile` reports them, and `.awmix` DJ mixes, with the kind `arrangement`; the [Timeline output](io/outputs/output-timeline.ts) plays both in time with the transport. An `.acd` holds no audio: pass its files too, and they are matched by name. The arrangement can be written as a [REAPER project](exporters/adapter-reaper-arrangement.ts) that plays those files. What is read, and what is not known, is in the format notes (`src/acid/FORMAT.md`) of [audiobus-timeline](https://github.com/designerzen/audiobus-timeline), the package that holds the importers and the player and can be used without Audiobus.
+
+```ts
+import { importAcidFile } from "audiobus/importers/import-acid"
+
+const { arrangement, files } = await importAcidFile(project, audioFiles)
+// files[clip.media] is a clip's audio, or undefined if it was not among those passed in
+```
 
 The [chain serialization guide](io/EXPORT_IMPORT.md) and [import options guide](io/IMPORT_OPTIONS.md) describe the current snapshot and override contracts. A chain snapshot is compressed Base64 and does not itself include device definitions; use the workspace/bundle APIs when those are required.
 

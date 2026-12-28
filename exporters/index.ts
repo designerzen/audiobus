@@ -30,6 +30,7 @@ export { createNoteSequenceFromAudioEventRecording } from "./adapter-note-sequen
 export * from "./adapter-interchange.ts"
 export { exportProjectNotes } from "./adapter-project-notes.ts"
 export { createReaperFromAudioEventRecording } from "./adapter-reaper.ts"
+export { createReaperFromArrangement } from "./adapter-reaper-arrangement.ts"
 
 export * from "./registry.ts"
 export { createMuseScoreFromAudioEventRecording } from "./adapter-musescore.ts"
