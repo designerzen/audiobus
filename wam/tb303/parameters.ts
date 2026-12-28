@@ -22,6 +22,15 @@ export const TB303_PARAMETERS = {
 	delayTime: { label: "Delay Time", defaultValue: 0.45, minValue: 0.01, maxValue: 2, units: "s" },
 	volume: { label: "Volume", defaultValue: 0.65, minValue: 0, maxValue: 1 }
 }
+/** The front panel's modules, in signal order. */
+export const TB303_CONTROL_GROUPS = {
+	Oscillator: ["waveform", "tuning"],
+	Filter: ["cutoff", "resonance"],
+	Envelope: ["envMod", "decay", "accent"],
+	Distortion: ["threshold", "shape"],
+	Delay: ["delaySend", "delayFeedback", "delayTime"],
+	Output: ["volume"]
+} satisfies Record<string, (keyof typeof TB303_PARAMETERS)[]>
 export const TB303_DESCRIPTOR = {
 	identifier: TB303_ID,
 	name: "TB-303",

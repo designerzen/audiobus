@@ -4,9 +4,9 @@ import {
 	EVENT_INPUT,
 	EVENT_VALUE_CHANGE
 } from "../../events/event-constants"
-import { KNOB_STYLE } from "./gui-style"
+import { KNOB_STYLE } from "./style"
 
-export interface MoogParameter {
+export interface SynthParameter {
 	label: string
 	defaultValue: number
 	minValue: number
@@ -14,7 +14,7 @@ export interface MoogParameter {
 	units?: string
 	choices?: string[]
 }
-export interface MoogControl {
+export interface SynthControl {
 	element: HTMLElement
 	set(value: number): void
 }
@@ -41,7 +41,7 @@ const signed = (value: number, digits: number) => {
 	return Number(text) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`
 }
 /** A value as a player reads it: 640 Hz, 1.20 kHz, 250 ms, +7 ct, 30%. */
-export function formatMoogValue(config: MoogParameter, value: number): string {
+export function formatValue(config: SynthParameter, value: number): string {
 	switch (config.units) {
 		case "Hz":
 			return value >= 1000
@@ -58,7 +58,8 @@ export function formatMoogValue(config: MoogParameter, value: number): string {
 		case "st":
 			return `${value.toFixed(2)} st`
 		default:
-			return `${Math.round((value / config.maxValue) * 100)}%`
+			// Amounts are fractions of one, except those whose range runs further.
+			return `${Math.round((value / Math.max(1, config.maxValue)) * 100)}%`
 	}
 }
 
@@ -68,11 +69,11 @@ let knobSheet: CSSStyleSheet | undefined
  * dial has no scale for, so it holds a 0–100 position and its spoken value is replaced.
  */
 export function createKnob(
-	config: MoogParameter,
+	config: SynthParameter,
 	caption: string,
 	large: boolean,
 	change: (value: number) => void
-): MoogControl {
+): SynthControl {
 	const { minValue, maxValue, defaultValue, label } = config
 	const logarithmic = minValue > 0
 	const range = maxValue - minValue
@@ -82,7 +83,6 @@ export function createKnob(
 		logarithmic ? minValue * (maxValue / minValue) ** (position / 100) : position
 	const dial = document.createElement("ag-dial") as HTMLElement & { value: number }
 	dial.className = "knob"
-	dial.dataset.parameter = label
 	const [min, max, step] = logarithmic
 		? [0, 100, 0.5]
 		: [minValue, maxValue, range > 50 ? 1 : range > 4 ? 0.1 : 0.01]
@@ -127,7 +127,7 @@ export function createKnob(
 	}
 
 	const show = (value: number) => {
-		readout.textContent = formatMoogValue(config, value)
+		readout.textContent = formatValue(config, value)
 		const percent = (at: number) => ((at - min) / (max - min)) * 100
 		const position = percent(toPosition(value))
 		// Bipolar knobs fill from their centre detent, the rest from the start of their travel.
@@ -170,10 +170,10 @@ const WAVE_PATHS: Record<string, string> = {
 }
 /** An ag-segmented row of switch positions; waveforms are drawn as well as named. */
 export function createChoice(
-	config: MoogParameter,
+	config: SynthParameter,
 	caption: string,
 	change: (value: number) => void
-): MoogControl {
+): SynthControl {
 	const title = make("span", "caption", caption)
 	title.setAttribute("aria-hidden", "true")
 	const control = make(

@@ -1,210 +1,164 @@
-import { TB303_PARAMETERS } from "./parameters"
-import { WAM_AUTOMATION_EVENT } from "../host"
+import { make } from "../panel/controls"
 import {
-	EVENT_CHANGE,
-	EVENT_INPUT,
-	EVENT_LOST_POINTER_CAPTURE,
-	EVENT_POINTER_CANCEL,
-	EVENT_POINTER_DOWN,
-	EVENT_POINTER_MOVE,
-	EVENT_POINTER_UP
-} from "../../events/event-constants"
+	createSynthPanel,
+	destroySynthPanel,
+	SCOPE_EDGE,
+	SCOPE_HEIGHT,
+	SCOPE_WIDTH,
+	scopePoint,
+	type ScopePaths
+} from "../panel/synth-panel"
+import { TB303_STYLE } from "./gui-style"
+import { TB303_CONTROL_GROUPS, TB303_PARAMETERS } from "./parameters"
 
-const disposers = new WeakMap<HTMLElement, () => void>()
-export function destroyTB303Gui(gui: HTMLElement) {
-	disposers.get(gui)?.()
-	disposers.delete(gui)
-	gui.remove()
+type ParameterId = keyof typeof TB303_PARAMETERS
+type Values = Record<ParameterId, number>
+
+const CAPTIONS: Partial<Record<ParameterId, string>> = {
+	cutoff: "Cutoff",
+	threshold: "Amount",
+	shape: "Shape",
+	delaySend: "Send",
+	delayFeedback: "Feedback",
+	delayTime: "Time"
 }
+
+const BOTTOM = SCOPE_HEIGHT - 1
+
+// The scopes repeat the processor's own formulas, which run in the isolated worklet scope.
+/** The cutoff once the envelope has moved it: 1 as a note starts, 0 when it has died away. */
+function envelopeCutoff({ cutoff, envMod }: Values, envelope: number): number {
+	const position = Math.log(cutoff / 313.815) / Math.log(2394.412 / 313.815)
+	const low = 3.774 * envMod + 0.737
+	const high = 4.1945 * envMod + 0.8643
+	const offset = 0.0483 * position + 0.2944
+	return cutoff * 2 ** ((low + position * (high - low)) * (envelope - offset))
+}
+/** The raw oscillator: two cycles in tune, more or fewer as it is tuned. */
+function oscillatorPath(waveform: number, cents: number): string {
+	const cycle = SCOPE_WIDTH / (2 * 2 ** (cents / 1200))
+	const [high, low] = [SCOPE_EDGE + 4, SCOPE_HEIGHT - SCOPE_EDGE - 4]
+	let path = `M0 ${low}`
+	for (let x = 0; x < SCOPE_WIDTH; x += cycle) {
+		// The pulse narrows as notes rise; this is its width at a low C.
+		path += waveform
+			? `V${high}H${(x + cycle * 0.645).toFixed(1)}V${low}H${(x + cycle).toFixed(1)}`
+			: `L${scopePoint(x + cycle, high)}V${low}`
+	}
+	return path
+}
+/** RC coupling around the ladder, as pole and zero in radians per second. */
+const INPUT_COUPLING = [97.5, 0, 38.5, 109.9, 4.45, 34, 578.1, 0, 20, 0]
+const FEEDBACK_COUPLING = [97.5, 0, 38.5, 0, 578.1, 0, 20, 0, 4.45, 46.5, 7.41, 4.4]
+function coupling(sections: number[], omega: number): { gain: number; phase: number } {
+	let gain = 1,
+		phase = 0
+	for (let i = 0; i < sections.length; i += 2) {
+		const pole = sections[i],
+			zero = sections[i + 1]
+		gain *= Math.hypot(zero, omega) / Math.hypot(pole, omega)
+		phase += Math.atan2(omega, zero) - Math.atan2(omega, pole)
+	}
+	return { gain, phase }
+}
+/** The diode ladder's small-signal response from 20 Hz to 20 kHz. */
+function responsePath(cutoff: number, resonance: number): string {
+	const k = (18.7 * Math.expm1(-3 * resonance)) / Math.expm1(-3)
+	const points: string[] = []
+	for (let x = 0; x <= SCOPE_WIDTH; x += 2) {
+		const hz = 20 * 1000 ** (x / SCOPE_WIDTH)
+		const w = hz / cutoff
+		const input = coupling(INPUT_COUPLING, 2 * Math.PI * hz)
+		const feedback = coupling(FEEDBACK_COUPLING, 2 * Math.PI * hz)
+		const real =
+			w ** 4 - 10 * Math.SQRT2 * w ** 2 + 1 + k * feedback.gain * Math.cos(feedback.phase)
+		const imaginary =
+			2 ** 3.25 * w - 2 ** 2.75 * w ** 3 + k * feedback.gain * Math.sin(feedback.phase)
+		const decibels =
+			20 * Math.log10((1.06 * input.gain) / Math.max(1e-3, Math.hypot(real, imaginary)))
+		points.push(scopePoint(x, Math.max(SCOPE_EDGE, Math.min(SCOPE_HEIGHT + 4, 20 - decibels))))
+	}
+	return `M${points.join("L")}`
+}
+/** A pulse that falls to a tenth over `decay` seconds, on a square-root time axis up to 2.5 s. */
+function decayPath(height: number, decay: number): string {
+	const points: string[] = []
+	for (let x = 0; x <= SCOPE_WIDTH; x += 4) {
+		const level = height * 10 ** ((-2.5 * (x / SCOPE_WIDTH) ** 2) / decay)
+		points.push(scopePoint(x, BOTTOM - level * (BOTTOM - SCOPE_EDGE)))
+	}
+	return `M${points.join("L")}`
+}
+/** Two cycles of a sine through the foldback, so the folds can be seen. */
+function foldPath(amount: number, shape: number): string {
+	const threshold = 1 - 0.9 * amount
+	const points: string[] = []
+	for (let x = 0; x <= SCOPE_WIDTH; x++) {
+		let sample = Math.sin((4 * Math.PI * x) / SCOPE_WIDTH)
+		if (Math.abs(sample) > threshold) {
+			const mixed = (1 - shape) * Math.sign(sample) * threshold + shape * sample
+			sample =
+				Math.abs(Math.abs((mixed - threshold) % (4 * threshold)) - 2 * threshold) -
+				threshold
+		}
+		points.push(
+			scopePoint(x, SCOPE_HEIGHT / 2 - (sample / threshold) * (SCOPE_HEIGHT / 2 - SCOPE_EDGE))
+		)
+	}
+	return `M${points.join("L")}`
+}
+/** The note and its echoes over four seconds. */
+function echoPath(send: number, feedback: number, time: number): string {
+	let path = ""
+	const bar = (seconds: number, level: number) => {
+		path += `M${scopePoint(4 + (seconds / 4) * (SCOPE_WIDTH - 8), BOTTOM)}V${(BOTTOM - level * (BOTTOM - SCOPE_EDGE)).toFixed(1)}`
+	}
+	bar(0, 1)
+	for (let at = time, level = send; at <= 4 && level > 0.02; at += time, level *= feedback) {
+		bar(at, level)
+	}
+	return path
+}
+
+const SCOPES: Partial<Record<keyof typeof TB303_CONTROL_GROUPS, (values: Values) => ScopePaths>> = {
+	Oscillator: (v) => ({ trace: oscillatorPath(Math.round(v.waveform), v.tuning) }),
+	// Solid at rest, dashed as a note opens it.
+	Filter: (v) => ({
+		trace: `${responsePath(envelopeCutoff(v, 0), v.resonance)}V${SCOPE_HEIGHT + 4}H-4Z`,
+		ghost: responsePath(envelopeCutoff(v, 1), v.resonance)
+	}),
+	// Solid for a plain note, dashed for what an accent adds; accents always decay in 0.2 s.
+	Envelope: (v) => ({
+		trace: `${decayPath(v.envMod, v.decay)}V${SCOPE_HEIGHT + 4}H-4Z`,
+		ghost: v.accent ? decayPath(v.accent, 0.2) : ""
+	}),
+	Distortion: (v) => ({ trace: foldPath(v.threshold, v.shape) }),
+	Delay: (v) => ({ trace: echoPath(v.delaySend, v.delayFeedback, v.delayTime) })
+}
+
+function hint(term: string, text: string): HTMLElement {
+	return make("p", "hint", make("strong", "", term), ` ${text}`)
+}
+
+export const destroyTB303Gui = destroySynthPanel
 export async function createTB303Gui(node: any): Promise<HTMLElement> {
-	const host = document.createElement("div")
-	host.dataset.dynamicGui = ""
-	const root = host.attachShadow({ mode: "open" })
-	const style = document.createElement("style")
-	style.textContent = `
-        :host { display:block; width:100%; min-width:0; container-type:inline-size; color:#222925; font:12px Arial,sans-serif; }
-        * { box-sizing:border-box; }
-        section { padding:20px 22px 16px; border:1px solid #929795; border-bottom:7px solid #737a76;
-            border-radius:9px; background:linear-gradient(135deg,#e0e2dc,#bec4c0 60%,#d6d9d1);
-            box-shadow:inset 0 1px 2px #fff9,0 3px 10px #0004; }
-        header { display:flex; align-items:baseline; gap:12px; border-bottom:3px solid #252e29; padding-bottom:9px; }
-        h2 { font-size:29px; letter-spacing:-.06em; margin:0; font-weight:900; }
-        header span { font-size:11px; font-weight:bold; letter-spacing:.12em; }
-        .controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(76px,1fr)); gap:20px 12px; padding:22px 0 18px; }
-        label { display:flex; flex-direction:column; align-items:center; gap:9px; text-align:center; }
-        .label { font-weight:bold; text-transform:uppercase; font-size:10px; letter-spacing:.035em; }
-        .dial { width:62px; height:62px; position:relative; border-radius:50%;
-            background:repeating-conic-gradient(from -135deg,#555 0deg 1deg,transparent 1deg 27deg); }
-        .dial:after { content:''; position:absolute; inset:5px; border-radius:50%; background:#cbd0c9; pointer-events:none; }
-        .knob { position:absolute; inset:9px; z-index:1; border-radius:50%; pointer-events:none;
-            border:1px solid #101713; background:radial-gradient(circle at 35% 25%,#505852,#252b27 55%,#101713);
-            box-shadow:1px 3px 4px #0007,inset 0 1px 1px #ffffff45; }
-        .knob:after { content:''; position:absolute; width:3px; height:13px; background:#f7f4dc; left:calc(50% - 1.5px); top:3px; border-radius:1px; }
-        input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; z-index:2; cursor:ns-resize; touch-action:none; }
-        .dial:focus-within { outline:2px solid #aa3928; outline-offset:3px; }
-        output { font-size:10px; font-variant-numeric:tabular-nums; min-height:12px; color:#424c45; }
-        footer { display:flex; flex-wrap:wrap; gap:14px; align-items:center; border-top:4px solid #b94730; padding-top:12px; }
-        footer label { flex-direction:row; gap:8px; }
-        select { font:10px Arial,sans-serif; font-weight:bold; color:#eee9d9; background:#303a32; border:1px solid #16241a; border-radius:3px; padding:6px; }
-        p { margin:0; font-size:10px; color:#49534c; line-height:1.5; }
-        select:focus-visible { outline:2px solid #aa3928; outline-offset:3px; }
-        @container (max-width:400px) { section { padding:15px 12px; } header { flex-wrap:wrap; gap:5px 12px; } }
-    `
-	const panel = document.createElement("section")
-	panel.setAttribute("aria-label", "TB-303 bass synthesizer")
-	const header = document.createElement("header")
-	const title = document.createElement("h2")
-	title.textContent = "TB-303"
-	const subtitle = document.createElement("span")
-	subtitle.textContent = "BASS LINE"
-	header.append(title, subtitle)
-	const controls = document.createElement("div")
-	controls.className = "controls"
-	const footer = document.createElement("footer")
-	const values = await node.getParameterValues()
-	const updates = new Map<string, (value: number) => void>()
-	const cleanup: Array<() => void> = []
-	for (const [id, config] of Object.entries(TB303_PARAMETERS)) {
-		const label = document.createElement("label")
-		const caption = document.createElement("span")
-		caption.className = "label"
-		caption.textContent = config.label
-		const choices = "choices" in config ? config.choices : null
-		const input = document.createElement(choices ? "select" : "input") as
-			| HTMLInputElement
-			| HTMLSelectElement
-		input.setAttribute("aria-label", config.label)
-		const output = document.createElement("output")
-		const knob = document.createElement("div")
-		knob.className = "knob"
-		knob.setAttribute("aria-hidden", "true")
-		const logarithmic = id === "cutoff" || id === "decay" || id === "delayTime"
-		const toPosition = (value: number) =>
-			logarithmic
-				? Math.log(value / config.minValue) / Math.log(config.maxValue / config.minValue)
-				: (value - config.minValue) / (config.maxValue - config.minValue)
-		const fromPosition = (position: number) =>
-			logarithmic
-				? config.minValue * (config.maxValue / config.minValue) ** position
-				: config.minValue + position * (config.maxValue - config.minValue)
-		if (choices) {
-			choices.forEach((choice, index) => {
-				const option = document.createElement("option")
-				option.textContent = choice
-				option.value = String(index)
-				input.append(option)
-			})
-			label.append(caption, input)
-			footer.append(label)
-		} else {
-			const slider = input as HTMLInputElement
-			slider.type = "range"
-			slider.min = "0"
-			slider.max = "1"
-			slider.step = "0.001"
-			const dial = document.createElement("div")
-			dial.className = "dial"
-			dial.append(knob, input)
-			label.append(caption, dial, output)
-			controls.append(label)
-			let drag: { id: number; y: number; position: number } | null = null
-			const down = (event: PointerEvent) => {
-				if (event.button !== 0) {
-					return
-				}
-				event.preventDefault()
-				slider.focus()
-				drag = { id: event.pointerId, y: event.clientY, position: Number(slider.value) }
-				slider.setPointerCapture(event.pointerId)
-			}
-			const move = (event: PointerEvent) => {
-				if (!drag || event.pointerId !== drag.id) {
-					return
-				}
-				slider.value = String(
-					Math.max(
-						0,
-						Math.min(
-							1,
-							drag.position + (drag.y - event.clientY) / (event.shiftKey ? 1200 : 180)
-						)
-					)
-				)
-				slider.dispatchEvent(new Event(EVENT_INPUT))
-			}
-			const up = (event: PointerEvent) => {
-				if (!drag || event.pointerId !== drag.id) {
-					return
-				}
-				drag = null
-				if (slider.hasPointerCapture(event.pointerId)) {
-					slider.releasePointerCapture(event.pointerId)
-				}
-			}
-			slider.addEventListener(EVENT_POINTER_DOWN, down)
-			slider.addEventListener(EVENT_POINTER_MOVE, move)
-			slider.addEventListener(EVENT_POINTER_UP, up)
-			slider.addEventListener(EVENT_POINTER_CANCEL, up)
-			slider.addEventListener(EVENT_LOST_POINTER_CAPTURE, up)
-			cleanup.push(() => {
-				if (drag && slider.hasPointerCapture(drag.id)) {
-					slider.releasePointerCapture(drag.id)
-				}
-				slider.removeEventListener(EVENT_POINTER_DOWN, down)
-				slider.removeEventListener(EVENT_POINTER_MOVE, move)
-				slider.removeEventListener(EVENT_POINTER_UP, up)
-				slider.removeEventListener(EVENT_POINTER_CANCEL, up)
-				slider.removeEventListener(EVENT_LOST_POINTER_CAPTURE, up)
-			})
-		}
-		const update = (raw: number) => {
-			const value = Math.max(config.minValue, Math.min(config.maxValue, raw))
-			const position = toPosition(value)
-			input.value = choices ? String(Math.round(value)) : String(position)
-			knob.style.transform = `rotate(${-135 + 270 * position}deg)`
-			output.value = choices
-				? choices[Math.round(value)]
-				: id === "cutoff"
-					? `${Math.round(value)} Hz`
-					: id === "decay" || id === "delayTime"
-						? `${value.toFixed(2)} s`
-						: id === "tuning"
-							? `${Math.round(value)} ct`
-							: `${Math.round(value * 100)}%`
-			input.setAttribute("aria-valuetext", output.value)
-		}
-		updates.set(id, update)
-		update(values[id]?.value ?? config.defaultValue)
-		const change = () => {
-			const value = choices ? Number(input.value) : fromPosition(Number(input.value))
-			update(value)
-			node.scheduleEvents({
-				type: WAM_AUTOMATION_EVENT,
-				time: node.context.currentTime,
-				data: { id, value, normalized: false }
-			})
-		}
-		const eventName = choices ? EVENT_CHANGE : EVENT_INPUT
-		input.addEventListener(eventName, change)
-		cleanup.push(() => input.removeEventListener(eventName, change))
-	}
-	const hint = document.createElement("p")
-	hint.textContent =
-		"Overlap notes to slide · Velocity 100–127 accents · Shift-drag for fine tuning"
-	footer.append(hint)
-	const automation = (event: Event) => {
-		const { id, value, normalized } = (event as CustomEvent).detail.data
-		const config = TB303_PARAMETERS[id as keyof typeof TB303_PARAMETERS]
-		if (config) {
-			updates.get(id)?.(
-				normalized ? config.minValue + value * (config.maxValue - config.minValue) : value
-			)
-		}
-	}
-	node.addEventListener(WAM_AUTOMATION_EVENT, automation)
-	cleanup.push(() => node.removeEventListener(WAM_AUTOMATION_EVENT, automation))
-	disposers.set(host, () => cleanup.forEach((dispose) => dispose()))
-	panel.append(header, controls, footer)
-	root.append(style, panel)
+	const { host, root } = await createSynthPanel(node, {
+		label: "TB-303 bass synthesizer",
+		parameters: TB303_PARAMETERS,
+		groups: TB303_CONTROL_GROUPS,
+		captions: CAPTIONS,
+		scopes: SCOPES,
+		large: "cutoff",
+		beside: ["Oscillator"],
+		style: TB303_STYLE
+	})
+	root.querySelector('[data-module="output"] .knobs')!.append(
+		make(
+			"div",
+			"playing",
+			hint("Slide:", "overlap two notes."),
+			hint("Accent:", "play at velocity 100 or more.")
+		)
+	)
 	return host
 }
