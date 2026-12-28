@@ -80,7 +80,8 @@ it("writes a REAPER project that keeps the clips and their files", () => {
 		(track) => reaperChunks(track, "ITEM")[0]
 	)
 	expect(reaperField(loop, "POSITION")).toEqual(["1"])
-	expect(Number(reaperField(loop, "PLAYRATE")[0])).toBeCloseTo(3 / 2.6, 8)
+	// Two beats a second for its first second, then two and a half
+	expect(reaperField(loop, "SM")).toEqual(["0", "0", "+", "1", "1", "+", "2.6", "3"])
 	expect(reaperField(reaperChunks(loop, "SOURCE")[0], "FILE")).toEqual(["moved.wav"])
 	// It started before bar one, so the item starts there, part of the way in
 	expect(reaperField(hit, "POSITION")).toEqual(["0"])

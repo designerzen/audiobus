@@ -181,7 +181,7 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		id: OUTPUT_TYPES.TIMELINE,
 		name: "Timeline",
 		description:
-			"Play ACID projects and DJ mixes as audio clips on a timeline, in time with the transport",
+			"Play ACID and REAPER projects and DJ mixes as audio clips on a timeline, in time with the transport",
 		type: "engine",
 		subtype: "instrument",
 		category: "Audio",

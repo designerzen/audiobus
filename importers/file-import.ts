@@ -86,6 +86,12 @@ export const FILE_IMPORT_FORMATS = [
 		kind: "arrangement",
 		extensions: ["acd", "acd-zip", "acd-bak"]
 	},
+	{
+		id: "reaper-audio",
+		label: "REAPER audio items",
+		kind: "arrangement",
+		extensions: ["rpp", "rpp-bak"]
+	},
 	{ id: "dj-mix", label: "DJ mix", kind: "arrangement", extensions: ["awmix"] },
 	{
 		id: "bundle",
@@ -106,16 +112,28 @@ export interface DetectedImportFile {
 	format: ImportFormat
 	archive?: Record<string, Uint8Array>
 }
-export const IMPORT_FILE_ACCEPT = FILE_IMPORT_FORMATS.flatMap((format) =>
-	format.extensions.map((extension) => `.${extension}`)
-).join(",")
+export const IMPORT_FILE_ACCEPT = [
+	...new Set(
+		FILE_IMPORT_FORMATS.flatMap((format) =>
+			format.extensions.map((extension) => `.${extension}`)
+		)
+	)
+].join(",")
 /** What a file's name says it is, for deciding what goes together before anything is read */
 export const importFormatByName = (name: string): ImportFormat | undefined =>
 	FILE_IMPORT_FORMATS.find((format) =>
 		format.extensions.some((suffix) => name.toLowerCase().endsWith(`.${suffix}`))
 	)
+/** Whether a file's name says it is a project that plays audio files chosen with it */
+export const playsAudioFiles = (name: string): boolean =>
+	FILE_IMPORT_FORMATS.some(
+		(format) =>
+			format.kind === "arrangement" &&
+			format.extensions.some((suffix) => name.toLowerCase().endsWith(`.${suffix}`))
+	)
 const byId = (id: ImportFormatId): ImportFormat =>
 	FILE_IMPORT_FORMATS.find((format) => format.id === id)!
+const ARRANGEMENTS = { acid: "acid", reaper: "reaper-audio", mix: "dj-mix" } as const
 const decoder = new TextDecoder()
 const MAX_SOUNDFONT_BYTES = 1024 * 1024 * 1024
 // MIDI.js packs are scripts or JSON mapping note names to base64 audio
@@ -138,14 +156,14 @@ export async function detectImportFile(file: File): Promise<DetectedImportFile> 
 	}
 	const suffix = importFormatByName(file.name)
 	// Projects that carry their audio are read in place too, so are found before the size limit
-	if (suffix?.kind === "arrangement") {
+	if (suffix?.kind === "arrangement" && suffix.id !== "reaper-audio") {
 		return { format: suffix }
 	}
 	if (at(0, 4) === "riff" || at(0, 4) === "PK\x03\x04") {
 		const { detectArrangementFile } = await import("audiobus-timeline/import")
 		const arrangement = await detectArrangementFile(file)
 		if (arrangement) {
-			return { format: byId(arrangement === "mix" ? "dj-mix" : "acid") }
+			return { format: byId(ARRANGEMENTS[arrangement]) }
 		}
 	}
 	if (file.size > MAX_MEDIA_BYTES) {
@@ -232,7 +250,8 @@ export async function detectImportFile(file: File): Promise<DetectedImportFile> 
 		.replace(/^\uFEFF/, "")
 		.trimStart()
 	if (/^<REAPER_PROJECT\b/.test(text)) {
-		return found("reaper")
+		const { inspectReaperFile } = await import("audiobus-timeline/import")
+		return found((await inspectReaperFile(file)).audio ? "reaper-audio" : "reaper")
 	}
 	if (/<museScore[\s>]/.test(text)) {
 		return found("musescore")
