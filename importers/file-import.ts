@@ -44,6 +44,7 @@ export const FILE_IMPORT_FORMATS = [
 	{ id: "dawproject", label: "DAWproject", kind: "notes", extensions: ["dawproject"] },
 	{ id: "tracker", label: "Tracker module", kind: "notes", extensions: TRACKER_EXTENSIONS },
 	{ id: "abc", label: "ABC notation", kind: "notes", extensions: ["abc"] },
+	{ id: "lilypond", label: "LilyPond score", kind: "notes", extensions: ["ly", "ily"] },
 	{ id: "midi-csv", label: "MIDI CSV", kind: "notes", extensions: ["csv"] },
 	{ id: "mml", label: "Core MML", kind: "notes", extensions: ["mml"] },
 	{ id: "rtttl", label: "RTTTL ringtone", kind: "notes", extensions: ["rtttl", "rtx"] },
@@ -302,6 +303,11 @@ export async function detectImportFile(file: File): Promise<DetectedImportFile> 
 	if (/^\\(?:title|track|tempo|tuning|instrument)\b/.test(text)) {
 		return found("alphatex")
 	}
+	if (
+		/\\(?:version|score|relative|absolute|header|new\s+(?:Staff|PianoStaff|Voice))\b/.test(text)
+	) {
+		return found("lilypond")
+	}
 	if (/^(?:t\d+|o-?\d+|l\d+)\s*(?:[a-grntolvq@<>[;]|\d)/i.test(text)) {
 		return found("mml")
 	}
@@ -359,6 +365,8 @@ async function readMusicalFile(
 			return (await import("./import-svl")).importSVLFile(file)
 		case "abc":
 			return (await import("./import-abc")).importABCFile(file)
+		case "lilypond":
+			return (await import("./import-lilypond")).importLilyPondFile(file)
 		case "midi-csv":
 			return (await import("./import-midi-csv")).importMIDICSVFile(file)
 		case "mml":

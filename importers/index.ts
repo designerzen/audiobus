@@ -10,6 +10,7 @@ export { importMusicXMLFile } from "./import-musicxml-import.ts"
 export { importTrackerFile } from "./import-tracker-file.ts"
 
 export { importABCFile } from "./import-abc.ts"
+export { importLilyPondFile } from "./import-lilypond.ts"
 export { importMIDICSVFile } from "./import-midi-csv.ts"
 export { importMMLFile } from "./import-mml.ts"
 export { importRTTTLFile } from "./import-rtttl.ts"

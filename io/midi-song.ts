@@ -2,6 +2,8 @@ import { Midi } from "@tonejs/midi"
 import AudioCommand from "../commands/audio-command"
 import { NOTE_ON, NOTE_OFF, CONTROL_CHANGE, PROGRAM_CHANGE, PITCH_BEND } from "../commands/commands"
 import type { IAudioCommand } from "../commands/audio-command-interface"
+import { parseLilyPond } from "../formats/lilypond"
+import { songMIDI } from "../formats/song-midi"
 
 export interface SongEvent {
 	at: number
@@ -96,7 +98,24 @@ export async function loadMidi(url: string): Promise<Midi> {
 	if (!response.ok) {
 		throw new Error(`Failed to fetch MIDI file: ${response.statusText}`)
 	}
-	const midi = new Midi(await response.arrayBuffer())
+	const buffer = await response.arrayBuffer()
+	const bytes = new Uint8Array(buffer)
+	const isLilyPond =
+		/\.i?ly(?:[?#]|$)/i.test(resolved) ||
+		/^data:text\/(?:plain|x-lilypond)/i.test(resolved) ||
+		(bytes.length >= 4 &&
+			!(bytes[0] === 0x4d && bytes[1] === 0x54 && bytes[2] === 0x68 && bytes[3] === 0x64) &&
+			/\\(?:version|score|relative|absolute|header)\b/.test(
+				new TextDecoder().decode(bytes.subarray(0, 2048))
+			))
+	const midi = isLilyPond
+		? songMIDI(
+				parseLilyPond(
+					new TextDecoder().decode(bytes),
+					resolved.split("/").pop()?.split(/[?#]/)[0] || "score.ly"
+				).song
+			)
+		: new Midi(buffer)
 	if (!midi.tracks.some((track) => track.notes.length)) {
 		throw new Error("MIDI file contains no playable notes")
 	}

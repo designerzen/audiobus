@@ -8,6 +8,14 @@ import * as Commands from "../../commands/commands"
 import { Midi } from "@tonejs/midi"
 import { loadMidi, midiSong } from "../midi-song"
 import {
+	MUTOPIA_ORIGIN,
+	loadMutopiaCatalogue,
+	mutopiaDisplayName,
+	mutopiaPlayableUrl,
+	searchMutopiaPieces,
+	type MutopiaPiece
+} from "../mutopia"
+import {
 	EVENT_CHANGE,
 	EVENT_CLICK,
 	EVENT_LOAD,
@@ -179,9 +187,9 @@ export class TransformerMIDIFilePlayer extends Transformer<Config> implements IT
 		drop.type = "button"
 		const input = element("input")
 		input.type = "file"
-		input.accept = ".mid,.midi,audio/midi,audio/x-midi"
+		input.accept = ".mid,.midi,.ly,.ily,audio/midi,audio/x-midi"
 		input.hidden = true
-		input.setAttribute("aria-label", "Upload MIDI file")
+		input.setAttribute("aria-label", "Upload MIDI or LilyPond file")
 		const loadFile = (file?: File) => {
 			if (file) {
 				void this.loadMIDIUpload(file).catch((error: Error) => {
@@ -205,10 +213,15 @@ export class TransformerMIDIFilePlayer extends Transformer<Config> implements IT
 			loadFile(input.files?.[0])
 			input.value = ""
 		})
-		upload.append(drop, input, element("small", "", "or drop a .mid file here"))
+		upload.append(drop, input, element("small", "", "or drop a .mid or .ly file here"))
 
 		// Source modes
-		const panels = { library, search: this.createBitMidiSearch(), upload }
+		const panels = {
+			library,
+			search: this.createBitMidiSearch(),
+			mutopia: this.createMutopiaSearch(),
+			upload
+		}
 		type Mode = keyof typeof panels
 		const tabs = element("div", "midi-file-player-modes")
 		tabs.setAttribute("role", "tablist")
@@ -223,6 +236,7 @@ export class TransformerMIDIFilePlayer extends Transformer<Config> implements IT
 		for (const [mode, text] of [
 			["library", "Library"],
 			["search", "Search"],
+			["mutopia", "Mutopia"],
 			["upload", "Upload"]
 		] as [Mode, string][]) {
 			const tab = element("button", "", text)
@@ -233,12 +247,15 @@ export class TransformerMIDIFilePlayer extends Transformer<Config> implements IT
 			tabs.append(tab)
 		}
 		const url = this.config.midiFileUrl
+		const isMutopiaUrl = /mutopiaproject/i.test(url)
 		showMode(
-			this.config.searchQuery || /^https?:/.test(url)
-				? "search"
-				: url.startsWith("data:")
-					? "upload"
-					: "library"
+			isMutopiaUrl
+				? "mutopia"
+				: this.config.searchQuery || /^https?:/.test(url)
+					? "search"
+					: url.startsWith("data:")
+						? "upload"
+						: "library"
 		)
 
 		// Loaded song
@@ -412,6 +429,99 @@ export class TransformerMIDIFilePlayer extends Transformer<Config> implements IT
 		return search
 	}
 
+	private createMutopiaSearch(): HTMLElement {
+		const search = document.createElement("div")
+		search.className = "midi-file-player-panel"
+		const form = document.createElement("div")
+		form.className = "midi-file-player-search"
+		const query = document.createElement("input")
+		query.type = "search"
+		query.placeholder = "Composer, title, style…"
+		query.setAttribute("aria-label", "Search Mutopia Project")
+		const find = document.createElement("button")
+		find.type = "button"
+		find.textContent = "Search"
+		form.append(query, find)
+		const summary = document.createElement("small")
+		summary.setAttribute("aria-live", "polite")
+		const results = document.createElement("ul")
+		results.className = "midi-file-player-results"
+		results.setAttribute("aria-label", "Mutopia Project results")
+		const more = document.createElement("button")
+		more.type = "button"
+		more.textContent = "More results"
+		more.hidden = true
+		const credit = document.createElement("a")
+		credit.className = "midi-file-player-link"
+		credit.href = MUTOPIA_ORIGIN
+		credit.target = "_blank"
+		credit.rel = "noopener noreferrer"
+		credit.textContent = "Public domain scores from Mutopia Project"
+		let pieces: MutopiaPiece[] | null = null
+		let term = ""
+		let page = 0
+		let revision = 0
+		const show = async (next: number) => {
+			const current = ++revision
+			summary.textContent = "Searching Mutopia…"
+			more.hidden = true
+			try {
+				if (!pieces) {
+					const catalogue = await loadMutopiaCatalogue()
+					pieces = catalogue.pieces
+				}
+				if (current !== revision) {
+					return
+				}
+				const found = searchMutopiaPieces(pieces, term, next)
+				page = next
+				for (const piece of found.results) {
+					const item = document.createElement("li")
+					const choose = document.createElement("button")
+					choose.type = "button"
+					const label = mutopiaDisplayName(piece)
+					choose.textContent = piece.style ? `${label} (${piece.style})` : label
+					choose.title = [piece.title, piece.composer, piece.instrument, piece.opus]
+						.filter(Boolean)
+						.join(" · ")
+					choose.addEventListener(EVENT_CLICK, () => {
+						results.querySelector("[aria-current]")?.removeAttribute("aria-current")
+						choose.setAttribute("aria-current", "true")
+						this.setConfig("trackIndex", -1)
+						this.setConfig("midiFileUrl", mutopiaPlayableUrl(piece))
+						super.setConfig("midiFileName", label)
+						this.sync?.()
+					})
+					item.append(choose)
+					results.append(item)
+				}
+				summary.textContent = found.total
+					? `${found.total} Mutopia matches`
+					: "No matching Mutopia Project scores."
+				more.hidden = page + 1 >= found.pageTotal
+			} catch (error) {
+				if (current === revision) {
+					summary.textContent = (error as Error).message
+				}
+			}
+		}
+		const start = () => {
+			term = query.value.trim()
+			results.replaceChildren()
+			void show(0)
+		}
+		find.addEventListener(EVENT_CLICK, start)
+		query.addEventListener(EVENT_KEY_DOWN, (event) => {
+			if ((event as KeyboardEvent).key === "Enter") {
+				event.preventDefault()
+				start()
+			}
+		})
+		more.addEventListener(EVENT_CLICK, () => void show(page + 1))
+		search.append(form, summary, results, more, credit)
+		return search
+	}
+
 	override destroyGui(): void {
 		this.unsubscribe?.()
 		this.unsubscribe = undefined
@@ -421,8 +531,8 @@ export class TransformerMIDIFilePlayer extends Transformer<Config> implements IT
 	}
 
 	async loadMIDIUpload(file: File): Promise<void> {
-		if (!/\.(mid|midi)$/i.test(file.name)) {
-			throw new Error("Choose a .mid or .midi file.")
+		if (!/\.(mid|midi|ly|ily)$/i.test(file.name)) {
+			throw new Error("Choose a .mid, .midi, or .ly file.")
 		}
 		const revision = ++this.loadRevision
 		this.isLoading = true
@@ -456,7 +566,7 @@ export class TransformerMIDIFilePlayer extends Transformer<Config> implements IT
 	}
 
 	get description(): string {
-		return "Replace notes with a MIDI file, or advance its melody one note per key press. Search songs from BitMidi (https://bitmidi.com)"
+		return "Replace notes with a MIDI or LilyPond file, or advance its melody one note per key press. Search songs from BitMidi (https://bitmidi.com) and Mutopia Project (https://www.mutopiaproject.org)"
 	}
 
 	category = TRANSFORMER_CATEGORY_TIMING
