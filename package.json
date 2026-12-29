@@ -87,6 +87,7 @@
 		"audiobus-output-fm": "git+https://github.com/designerzen/audiobus-output-fm.git#main",
 		"audiobus-output-pajupilli": "git+https://github.com/designerzen/audiobus-output-pajupilli.git#main",
 		"audiobus-output-percussion": "git+https://github.com/designerzen/audiobus-output-percussion.git#main",
+		"audiobus-output-tb303": "git+https://github.com/designerzen/audiobus-output-tb303.git#main",
 		"audiobus-protocol": "git+https://github.com/designerzen/audiobus-protocol.git#main",
 		"audiobus-timeline": "git+https://github.com/designerzen/audiobus-timeline.git#main",
 		"butterchurn": "^2.6.7",
