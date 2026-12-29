@@ -1,5 +1,7 @@
 # audiobus
 
+<img src="assets/branding/logo-audiobus.svg" alt="AudioBus logo" width="240" height="240">
+
 AudioBus is the browser audio and musical-event toolkit behind HarmonEasy. It connects accessible controllers, MIDI devices, sequencers and generated music to ordered transformations, instruments, effects, recording and visual feedback.
 
 The [package manifest](package.json) names the package **`audiobus`** and declares its current version, dependencies and exports. Its entry points are TypeScript source. Use it through the HarmonEasy pnpm workspace and a browser bundler that handles TypeScript, workers, worklets and asset URLs.
@@ -17,6 +19,7 @@ The [package manifest](package.json) names the package **`audiobus`** and declar
 - [Recording, import, export and persistence](#recording-import-export-and-persistence)
 - [Controls, notation and visualisation](#controls-notation-and-visualisation)
 - [Integration and extension](#integration-and-extension)
+- [Logo and app icons](#logo-and-app-icons)
 - [Runtime requirements and current limitations](#runtime-requirements-and-current-limitations)
 - [Project history](#project-history)
 - [Source map and development](#source-map-and-development)
@@ -338,6 +341,28 @@ Keep surrounding application controls in the repository's established non-React 
 - **Custom inputs/outputs:** implement the relevant interface and add instances with `chain.addInput()` / `chain.addOutput()`. Factory-created devices carry restoration metadata; direct instances need an appropriate restoration strategy.
 - **Custom transformations:** extend `Transformer`, implement command processing and any time-advance/stop behaviour, then append or replace processors on a chain. Update both factory dispatch and metadata for a discoverable, restorable processor.
 - **Diagnostics:** enable `chain.diagnosticsEnabled` for signal/processor activity and transformation-failure events. Performance outputs can receive chain/timer measurements.
+
+## Logo and app icons
+
+The supplied [AudioBus SVG logo](assets/branding/logo-audiobus.svg) and browser/app icons are included in the package under `assets/branding/`. The SVG keeps the original artwork; PNG and ICO versions are rendered from it.
+
+| Asset | Use |
+| --- | --- |
+| `logo-audiobus.svg` | README, app headers and other branding |
+| `favicon.svg` | Scalable browser tab icon |
+| `favicon.ico` | Browser fallback with 16, 32 and 48 pixel icons |
+| `apple-touch-icon.png` | 180 × 180 Apple home screen icon |
+| `icon-192.png`, `icon-512.png` | Web app manifest icons |
+
+AudioBus is a library, so the host app owns its HTML and web app manifest. Copy `assets/branding/` into the host's public assets and add these links to its `<head>` (adjust the URLs for the deployment base):
+
+```html
+<link rel="icon" href="assets/branding/favicon.ico" sizes="any">
+<link rel="icon" href="assets/branding/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/branding/apple-touch-icon.png" sizes="180x180">
+```
+
+For an installable host app, add `icon-192.png` and `icon-512.png` to its manifest's `icons` array with `type: "image/png"`, sizes `192x192` and `512x512`, and `purpose: "any"`. Resolve their paths relative to the host's manifest URL. The bundled Yoshimi demo already uses the favicon and touch icon.
 
 ## Runtime requirements and current limitations
 

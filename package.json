@@ -51,6 +51,7 @@
 	},
 	"files": [
 		"*.ts",
+		"assets",
 		"commands",
 		"models",
 		"events",
