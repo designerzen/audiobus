@@ -289,7 +289,8 @@ export class IOChainFactory {
 						OUTPUT_TYPES.DRUM_ACCOMPANIMENT,
 						OUTPUT_TYPES.AMENATOR,
 						OUTPUT_TYPES.DRUM_KIT,
-						OUTPUT_TYPES.SYNTH_303
+						OUTPUT_TYPES.SYNTH_303,
+						OUTPUT_TYPES.TR808
 					].includes(outputId as any) ||
 					outputId.startsWith("wam2:") ||
 					isRegisteredOutput(outputId)

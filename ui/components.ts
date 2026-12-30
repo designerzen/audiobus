@@ -16,7 +16,8 @@ export const UI_COMPONENTS: Record<string, () => Promise<unknown>> = {
 	"butterchurn-visualiser": () =>
 		import("./visualisers/butterchurn-visualiser/butterchurn-visualiser.ts"),
 	"svg-keyboard-audio-controller": UI_INPUT_COMPONENTS["svg-keyboard"].load,
-	"sion-player": () => import("./players/sion-player/sion-player.ts")
+	"sion-player": () => import("./players/sion-player/sion-player.ts"),
+	"tr-808": () => import("./instruments/tr-808/tr-808.ts")
 }
 
 export async function loadUIComponent(tag: string): Promise<void> {

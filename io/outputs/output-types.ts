@@ -51,6 +51,7 @@ export const WAVEGUIDE = "waveguide" as const
 export const MULTI_OSCILLATOR = "multi-oscillator" as const
 export const TB303 = "tb303" as const
 export const SYNTH_303 = "303" as const
+export const TR808 = "tr808" as const
 export const WAM = "wam" as const
 export const YOSHIMI = "yoshimi" as const
 export const WEBMIDI = "webmidi" as const
@@ -124,6 +125,7 @@ export type OutputId =
 	| typeof MULTI_OSCILLATOR
 	| typeof TB303
 	| typeof SYNTH_303
+	| typeof TR808
 	| typeof WAM
 	| typeof YOSHIMI
 	| typeof WEBMIDI

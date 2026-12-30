@@ -129,6 +129,16 @@ export const OUTPUT_DEFINITIONS: Record<string, OutputDefinition> = {
 		category: "Synthesis",
 		icon: "/icons/device-drums.svg"
 	},
+	[OUTPUT_TYPES.TR808]: {
+		id: OUTPUT_TYPES.TR808,
+		name: "TR-808",
+		description:
+			"Physically-informed Roland TR-808 analog drum synthesizer with bridged-T resonators, 6-oscillator Schmitt metallic bank, swing-type VCAs and 16-step sequencer",
+		type: "engine",
+		subtype: "instrument",
+		category: "Synthesis",
+		icon: "/icons/device-drums.svg"
+	},
 	[OUTPUT_TYPES.SION]: {
 		id: OUTPUT_TYPES.SION,
 		name: "SiON",

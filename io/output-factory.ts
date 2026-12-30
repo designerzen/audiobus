@@ -41,6 +41,8 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./outputs/rompler/output-rompler")
 		case OUTPUT_TYPES.SYNTH_303:
 			return await import("./outputs/output-303")
+		case OUTPUT_TYPES.TR808:
+			return await import("./outputs/output-808.ts")
 		case OUTPUT_TYPES.DRUM_KIT:
 			return await import("./outputs/output-drum-kit.ts")
 		case OUTPUT_TYPES.SION:
@@ -288,6 +290,11 @@ export const OUTPUT_FACTORIES: OutputFactory[] = [
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.SYNTH_303],
 		...requiring("audioWorklet"),
 		create: (options) => createOutput(OUTPUT_TYPES.SYNTH_303, options)
+	},
+	{
+		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.TR808],
+		...requiring("audioWorklet"),
+		create: (options) => createOutput(OUTPUT_TYPES.TR808, options)
 	},
 	{
 		...OUTPUT_DEFINITIONS[OUTPUT_TYPES.DRUM_KIT],
