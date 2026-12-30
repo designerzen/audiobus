@@ -17,6 +17,7 @@ import type { Transformer } from "./transformers/abstract-transformer"
  */
 import { compressToBase64, decompressFromBase64 } from "lz-string"
 import AudioCommandQueue from "./audio-command-queue"
+import LivePlayback from "./live-playback"
 
 import InputManager, { EVENT_INPUTS_UPDATED } from "./input-manager"
 import OutputManager, { EVENT_OUTPUTS_UPDATED } from "./output-manager"
@@ -91,6 +92,15 @@ export default class IOChain extends EventTarget {
 	#timer: Timer
 
 	#audioCommandQueue = new AudioCommandQueue()
+	#live = new LivePlayback({
+		now: () => (this.timer as Timer & { now: number }).now,
+		isLive: () => this.isLive,
+		hasTimedEffects: () =>
+			this.#enabled && this.transformers.some((transformer) => transformer.tick),
+		advance: (now) =>
+			this.#enabled ? this.#transformerManager.advanceTime(now, this.timer) : [],
+		play: (commands) => void this.triggerAudioCommandsOnDevice(commands)
+	})
 	#transformerManager: TransformerManagerWorker
 	#inputManager: InputManager
 	#outputManager: OutputManager
@@ -107,6 +117,8 @@ export default class IOChain extends EventTarget {
 	#midiMessages = new WeakMap<object, Set<string>>()
 
 	transportCommand?: (type: string) => void
+	/** Tells the chain whether clock ticks will play its queue. Unset means they will. */
+	isTransportRunning?: () => boolean
 	inputCommandHandler?: (event: InputAudioEvent) => boolean
 	outputCommandHandler?: (commands: IAudioCommand[]) => boolean
 	#diagnosticsEnabled = false
@@ -473,6 +485,7 @@ export default class IOChain extends EventTarget {
 		)
 		this.#transformerManager.reset()
 		this.#audioCommandQueue.removeNotes()
+		this.#live.stop()
 		this.outputManager.allNotesOff()
 		// OutputManager owns the actual transformed pitches; generators own pedal/bend state.
 		this.triggerCleanupCommands(cleanup)
@@ -505,6 +518,7 @@ export default class IOChain extends EventTarget {
 		if (!this.isActive) {
 			return []
 		}
+		this.addCommands(this.#live.release())
 		if (this.#enabled) {
 			const advanced = this.#transformerManager.advanceTime(now, this.timer)
 			if (advanced.length) {
@@ -552,8 +566,34 @@ export default class IOChain extends EventTarget {
 	 * @returns
 	 */
 	async addCommandToQueue(audioCommand: IAudioCommand, transform: boolean = this.#enabled) {
+		await this.schedule(audioCommand, transform, (commands) => this.addCommands(commands))
+		return audioCommand
+	}
+
+	/** True while stopped: performed notes play at once instead of waiting for the clock. */
+	private get isLive(): boolean {
+		return !this.#destroyed && this.isActive && this.isTransportRunning?.() === false
+	}
+
+	/**
+	 * Play something performed while the transport is stopped. It sounds straight away,
+	 * where addCommandToQueue would hold it for a clock tick and the quantise grid.
+	 */
+	async playLive(audioCommand: IAudioCommand): Promise<IAudioCommand> {
+		await this.schedule(audioCommand, this.#enabled, (commands) =>
+			// The transport may have started while the transform ran.
+			this.isLive ? this.#live.play(commands) : this.addCommands(commands)
+		)
+		return audioCommand
+	}
+
+	private async schedule(
+		audioCommand: IAudioCommand,
+		transform: boolean,
+		add: (commands: IAudioCommand[]) => void
+	): Promise<void> {
 		if (this.#destroyed || !this.isActive) {
-			return audioCommand
+			return
 		}
 		const generation = this.#generation
 		this.signalActivity("input", 1)
@@ -564,19 +604,18 @@ export default class IOChain extends EventTarget {
 				.then((transformedAudioCommands: IAudioCommand[]) => {
 					this.signalActivity("transform", transformedAudioCommands.length)
 					if (generation === this.#generation) {
-						this.addCommands(transformedAudioCommands)
+						add(transformedAudioCommands)
 					}
 				})
 				.catch(() => {
 					// console.info('Transform failed:', error)
 					if (generation === this.#generation) {
-						this.addCommand(audioCommand)
+						add([audioCommand])
 					}
 				})
 		} else {
-			this.addCommand(audioCommand)
+			add([audioCommand])
 		}
-		return audioCommand
 	}
 
 	/**
@@ -1020,7 +1059,10 @@ export default class IOChain extends EventTarget {
 			return
 		}
 		// NB. ensure that the timing is set for it to be scheduled
-		this.addCommandToQueue(audioCommand).then(() => {
+		const played = this.isLive
+			? this.playLive(audioCommand)
+			: this.addCommandToQueue(audioCommand)
+		played.then(() => {
 			// redispatch event (do not update UI yet)
 			if (!this.isDestroyed) {
 				this.dispatchEvent(inputEvent.clone())
