@@ -1122,6 +1122,7 @@ export class IOChainManager extends EventTarget {
 			// Controls bound to surfaces and the clock stay with the real chains.
 			this.consumeControl(event.command, event.origin)
 		chain.transportCommand = (type) => this.routeTransport(type)
+		chain.isTransportRunning = () => this.transportRunning
 		const controller = new AbortController()
 		for (const event of [
 			EVENT_INPUTS_UPDATED,
@@ -1610,6 +1611,7 @@ export class IOChainManager extends EventTarget {
 			Boolean(this.sessionInputHandler?.(chainId, event.command)) ||
 			this.consumeControl(event.command, event.origin)
 		chain.transportCommand = (type) => this.routeTransport(type)
+		chain.isTransportRunning = () => this.transportRunning
 		chain.outputCommandHandler = (commands) =>
 			this.sessionOutputHandler?.(chainId, commands) ?? false
 		if (!this.#restoring) {
