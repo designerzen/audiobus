@@ -15,6 +15,9 @@
  *
  * */
 
+export { ZERO } from "./constants"
+export { faderToGain, gainToFader } from "./volume-curve"
+export { PITCH_BEND_SEMITONES, pitchBendToRatio } from "./pitch-bend"
 export { centsToPitch } from "./cents-to-pitch"
 export { convertNoteNumberToColour } from "./note-to-colour"
 export { dbToLinear } from "./decibels-to-linear"

@@ -1,7 +1,13 @@
 import type { IAudioCommand } from "../../commands/audio-command-interface.ts"
 import type { IAudioOutput } from "./output-interface.ts"
 import type { IPercussionOutput } from "../../timing/percussion-types.ts"
-import { NOTE_ON, CONTROL_CHANGE, MIDI_STOP, PLAYBACK_STOP } from "../../commands/commands.ts"
+import {
+	NOTE_ON,
+	CONTROL_CHANGE,
+	PITCH_BEND,
+	MIDI_STOP,
+	PLAYBACK_STOP
+} from "../../commands/commands.ts"
 import { EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants.ts"
 import { getAudioDestination } from "../audio-destination.ts"
 import { PercussionSynth } from "../../instruments/percussion/percussion-synth.ts"
@@ -97,6 +103,8 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 	private readonly percussion: IPercussionOutput
 	private connected = true
 	private destroyed = false
+	private pitchBendSemitones = 0
+	private aftertouchBoost = 0
 	private guiHandle?: DrumKitGuiHandle
 	get name(): string {
 		return "Drum Kit"
@@ -186,6 +194,19 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 		}
 	}
 
+	/** Apply normalised pitch bend (-1..1), shifting kit tuning by +-2 semitones. */
+	pitchBend(amount: number, rangeSemitones = 2): void {
+		const clamped = Number.isFinite(amount) ? Math.max(-1, Math.min(1, amount)) : 0
+		this.pitchBendSemitones = clamped * rangeSemitones
+	}
+
+	/** Apply normalised aftertouch pressure (0..1) to boost subsequent hit velocities. */
+	aftertouch(pressure: number): void {
+		this.aftertouchBoost = Number.isFinite(pressure)
+			? Math.max(0, Math.min(1, pressure))
+			: 0
+	}
+
 	/** Pads name their drum directly, because some drums share a MIDI note. */
 	private playPart(part: string, velocity: number, at = 0): void {
 		if (
@@ -196,12 +217,16 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 		) {
 			return
 		}
+		const scaledVelocity = Math.min(
+			1,
+			(Math.min(127, velocity) / 127) * (1 + this.aftertouchBoost * 0.35)
+		)
 		this.percussion.trigger({
 			part,
-			velocity: (Math.min(127, velocity) / 127) * (this.synth ? 1 : this.settings.volume),
+			velocity: scaledVelocity * (this.synth ? 1 : this.settings.volume),
 			triggerAt: Math.max(this.context.currentTime, at),
 			lengthScale: this.settings.decay,
-			tuningNote: getKitTuningNote(this.settings.tuning)
+			tuningNote: getKitTuningNote(this.settings.tuning + this.pitchBendSemitones)
 		})
 	}
 	// One-shot percussion rings out after releasing the key.
@@ -219,6 +244,9 @@ export default class OutputDrumKit extends EventTarget implements IAudioOutput {
 		}
 		if (command.type === NOTE_ON) {
 			this.noteOn(command.number, command.velocity, command.audioTime)
+		} else if (command.type === PITCH_BEND) {
+			const bend = Number.isFinite(command.value) ? (command.value - 8192) / 8192 : 0
+			this.pitchBend(bend)
 		} else if (
 			command.type === CONTROL_CHANGE &&
 			(command.number === 120 || command.number === 123)

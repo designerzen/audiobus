@@ -187,20 +187,253 @@ export interface MidiPortIdentity {
 	manufacturer?: string
 }
 
+export const PROFILE_AUTOMATIC = "auto"
+export const PROFILE_NONE = "none"
+
+const PROFILE_CHOICES_STORAGE_KEY = "audiobus-midi-device-profiles"
+
+/** Extra regex patterns for devices whose OS/Bluetooth port names vary from literal portNames. */
+export const DEVICE_PORT_NAME_PATTERNS: Readonly<Record<string, readonly RegExp[]>> = Object.freeze(
+	{
+		"digit-cmpsr": [/\bcmpsr\b/i, /\bdigit(?: audio| music)?\b.*\bcomposer\b/i],
+		"arcana-strum": [/\barcana\b.*\bstrum\b/i]
+	}
+)
+
 const normalise = (value: string) => value.trim().toLowerCase()
-export function matchMidiDeviceProfile(port: MidiPortIdentity): string | undefined {
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+export function compilePortNamePattern(entry: unknown): RegExp | null {
+	if (entry instanceof RegExp) {
+		return entry
+	}
+	if (typeof entry !== "string") {
+		return null
+	}
+	const match = /^\/(.+)\/([dgimsuvy]*)$/.exec(entry.trim())
+	if (!match) {
+		return null
+	}
+	try {
+		return new RegExp(match[1], match[2] || "i")
+	} catch {
+		return null
+	}
+}
+
+const buildWordBoundaryPattern = (alias: string): RegExp | null => {
+	const cleaned = alias.trim()
+	if (cleaned.length < 3) {
+		return null
+	}
+	return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(cleaned)}(?:$|[^a-z0-9])`, "i")
+}
+
+let savedProfileChoices: Record<string, string> | null = null
+const readProfileChoices = (): Record<string, string> => {
+	if (savedProfileChoices) {
+		return savedProfileChoices
+	}
+	try {
+		savedProfileChoices =
+			JSON.parse(globalThis.localStorage?.getItem(PROFILE_CHOICES_STORAGE_KEY) ?? "null") ?? {}
+	} catch {
+		savedProfileChoices = {}
+	}
+	return savedProfileChoices!
+}
+
+const profileChoiceKey = (port: MidiPortIdentity, direction: "input" | "output") =>
+	`${direction}:${normalise(port.manufacturer ?? "")}:${normalise(port.name ?? "")}`
+
+export function getMidiDeviceProfileChoice(
+	port: MidiPortIdentity,
+	direction: "input" | "output"
+): string {
+	return readProfileChoices()[profileChoiceKey(port, direction)] ?? PROFILE_AUTOMATIC
+}
+
+export function setMidiDeviceProfileChoice(
+	port: MidiPortIdentity,
+	direction: "input" | "output",
+	profileId: string
+): void {
+	const choices = readProfileChoices()
+	const key = profileChoiceKey(port, direction)
+	if (profileId === PROFILE_AUTOMATIC) {
+		delete choices[key]
+	} else {
+		choices[key] = profileId
+	}
+	try {
+		globalThis.localStorage?.setItem(PROFILE_CHOICES_STORAGE_KEY, JSON.stringify(choices))
+	} catch {
+		// Storage may be unavailable
+	}
+}
+
+export function matchMidiDeviceProfile(
+	port: MidiPortIdentity,
+	direction?: "input" | "output"
+): string | undefined {
+	if (direction) {
+		const choice = getMidiDeviceProfileChoice(port, direction)
+		if (choice === PROFILE_NONE) {
+			return undefined
+		}
+		if (choice !== PROFILE_AUTOMATIC && MIDI_DEVICE_PROFILES[choice]) {
+			return choice
+		}
+	}
+	const entries = Object.entries(MIDI_DEVICE_PROFILES)
 	const id = normalise(port.id ?? "")
-	const name = normalise(port.name ?? "")
-	// IDs take precedence over optional port-name aliases. No loose substring
-	// matching: an unrelated virtual port must not accidentally claim a device.
-	return (
-		Object.entries(MIDI_DEVICE_PROFILES).find(([, profile]) =>
-			profile.ids.some((value) => normalise(value) === id)
-		)?.[0] ??
-		Object.entries(MIDI_DEVICE_PROFILES).find(([, profile]) =>
-			profile.portNames.some((value) => normalise(value) === name)
-		)?.[0]
-	)
+	// Windows numbers repeat devices: "2- MPK mini 3"
+	const rawName = String(port.name ?? "")
+		.replace(/^\d+-\s*/, "")
+		.trim()
+	const name = normalise(rawName)
+	const identity = [
+		port.id,
+		rawName,
+		port.manufacturer,
+		[port.manufacturer, rawName].filter(Boolean).join(" ")
+	].filter((value): value is string => Boolean(value))
+
+	// 1. Exact ID match
+	const byId = entries.find(([, profile]) =>
+		profile.ids.some((value) => normalise(value) === id)
+	)?.[0]
+	if (byId) {
+		return byId
+	}
+
+	// 2. Exact literal port name match (with Windows "2- " prefix stripped)
+	const byName = entries.find(([, profile]) =>
+		profile.portNames.some(
+			(value) => !/^\/.+\/[dgimsuvy]*$/.test(value.trim()) && normalise(value) === name
+		)
+	)?.[0]
+	if (byName) {
+		return byName
+	}
+
+	// 3. Explicit regex patterns (profile portNames regexes or built-in overrides)
+	if (identity.length) {
+		const byPattern = entries.find(([profileId, profile]) => {
+			const rawPatterns: unknown[] = [
+				...(DEVICE_PORT_NAME_PATTERNS[profileId] ?? []),
+				...profile.portNames.filter((entry) => /^\/.+\/[dgimsuvy]*$/.test(entry.trim()))
+			]
+			const patterns = rawPatterns
+				.map(compilePortNamePattern)
+				.filter((regex): regex is RegExp => regex !== null)
+			return patterns.some((regex) => identity.some((text) => regex.test(text)))
+		})?.[0]
+		if (byPattern) {
+			return byPattern
+		}
+	}
+
+	// 4. Word-boundary fallback for OS-decorated names such as "CMPSR MIDI 1" or "MPK mini 3 IN"
+	if (rawName) {
+		let bestId: string | undefined
+		let bestLength = 0
+		for (const [profileId, profile] of entries) {
+			for (const alias of profile.portNames) {
+				if (/^\/.+\/[dgimsuvy]*$/.test(alias.trim())) {
+					continue
+				}
+				const pattern = buildWordBoundaryPattern(alias)
+				if (pattern && pattern.test(rawName) && alias.length > bestLength) {
+					bestId = profileId
+					bestLength = alias.length
+				}
+			}
+		}
+		if (bestId) {
+			return bestId
+		}
+	}
+
+	return undefined
+}
+
+const CONTROL_NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+const controlNoteName = (number: number) =>
+	`${CONTROL_NOTE_NAMES[((number % 12) + 12) % 12]}${Math.floor(number / 12) - 1} (${number})`
+
+/** Describe the MIDI message a hardware control sends. */
+export function describeMidiControlMessage(
+	message: { type?: string; number?: number; channel?: number } | null | undefined
+): string {
+	if (!message?.type) {
+		return "Assignable"
+	}
+	const channel = message.channel ? ` · ch ${message.channel}` : ""
+	switch (message.type) {
+		case "cc":
+			return `CC ${message.number ?? "?"}${channel}`
+		case "note":
+			return `${message.number === undefined ? "Notes" : `Note ${controlNoteName(message.number)}`}${channel}`
+		case "pitchBend":
+			return `Pitch bend${channel}`
+		case "channelPressure":
+			return `Channel pressure${channel}`
+		case "programChange":
+			return `Program change${channel}`
+		default:
+			return `${message.type}${channel}`
+	}
+}
+
+export interface GroupedMidiDevice<
+	TInput extends MidiPortIdentity = MidiPortIdentity,
+	TOutput extends MidiPortIdentity = MidiPortIdentity
+> {
+	signature: string
+	profileId: string | null
+	profile: MidiDeviceProfile | null
+	input: TInput | null
+	output: TOutput | null
+}
+
+/**
+ * Pair inputs and outputs that belong to the same piece of hardware:
+ * the same profile (or, when unmatched, the same normalised name) and manufacturer.
+ */
+export function groupMidiPortsByDevice<
+	TInput extends MidiPortIdentity,
+	TOutput extends MidiPortIdentity
+>(inputs: readonly TInput[] = [], outputs: readonly TOutput[] = []): GroupedMidiDevice<TInput, TOutput>[] {
+	const groups: GroupedMidiDevice<TInput, TOutput>[] = []
+	const add = (direction: "input" | "output", port: TInput | TOutput) => {
+		const profileId = matchMidiDeviceProfile(port, direction) ?? null
+		const profile = profileId ? (MIDI_DEVICE_PROFILES[profileId] ?? null) : null
+		const strippedName = profileId
+			? null
+			: normalise(port.name ?? "")
+					.replace(/^\d+-\s*/, "")
+					.replace(/\b(in|out|input|output)\b/g, "")
+					.trim()
+		const signature = JSON.stringify([profileId, normalise(port.manufacturer ?? ""), strippedName])
+		let group = groups.find((item) => item.signature === signature && !item[direction])
+		if (!group) {
+			group = { signature, profileId, profile, input: null, output: null }
+			groups.push(group)
+		}
+		if (direction === "input") {
+			group.input = port as TInput
+		} else {
+			group.output = port as TOutput
+		}
+	}
+	for (const port of inputs) {
+		add("input", port)
+	}
+	for (const port of outputs) {
+		add("output", port)
+	}
+	return groups
 }
 
 export type MidiProfileTransport = "webmidi" | "midi2-native"

@@ -8,7 +8,9 @@ import { unzip, strFromU8 } from "fflate"
 
 const waveTables = new Map()
 const waveTableFileNames = new Map()
+const waveTableArchiveCache = new Map()
 const ALL_WAVE_FORM_NAMES = []
+const DEFAULT_OSCILLATOR_NAMES = ["sine", "square", "triangle", "sawtooth"]
 
 const _assignWaveTables = (locations, waves, waveMap) => {
 	// now try and create a relationship database...
@@ -191,25 +193,17 @@ export const loadWaveTable = async (waveTableName = TB303) => {
 	}
 }
 
-/**
- *
- * @returns
- */
-export const getRandomWaveTableName = () => {
-	const randomIndex = Math.floor(Math.random() * waveTables.size)
-	const allWaves = getAllWaveTables()
-	console.error("randomIndex", randomIndex, allWaves)
-	return allWaves[randomIndex]
-	// return ALL_WAVE_FORM_NAMES[Math.floor(Math.random() * ALL_WAVE_FORM_NAMES.length)]
+export const getAllWaveTables = () => {
+	const p = Array.from(waveTables.keys())
+	p.unshift(...DEFAULT_OSCILLATOR_NAMES)
+	return p
 }
 
-// get all the map's keys
-export const getAllWaveTables = async () => {
-	const { OSCILLATORS } = await import("./synth-oscillator.ts")
-	const p = Array.from(waveTables.keys())
-	p.unshift(...OSCILLATORS)
-	return p
-} // ALL_WAVE_FORM_NAMES
+export const getRandomWaveTableName = () => {
+	const allWaves = getAllWaveTables()
+	const randomIndex = Math.floor(Math.random() * allWaves.length)
+	return allWaves[randomIndex]
+}
 
 export const getWaveTable = async (timbre) => {
 	if (waveTables.has(timbre)) {
@@ -311,8 +305,11 @@ export const loadWaveTableFromManifest = (
 // })
 // // attemptToConvertWaveTableIntoImage(ALL_WAVE_FORM_NAMES[0] )
 
-export const loadWaveTableFromArchive = (waveTableArchiveURI, onProgress) =>
-	new Promise((resolve, reject) => {
+export const loadWaveTableFromArchive = (waveTableArchiveURI, onProgress) => {
+	if (waveTableArchiveCache.has(waveTableArchiveURI)) {
+		return waveTableArchiveCache.get(waveTableArchiveURI)
+	}
+	const pending = new Promise((resolve, reject) => {
 		const execute = async () => {
 			const fileBuffer = await fetch(waveTableArchiveURI)
 			const arrayBuffer = await fileBuffer.arrayBuffer()
@@ -324,13 +321,10 @@ export const loadWaveTableFromArchive = (waveTableArchiveURI, onProgress) =>
 				}
 
 				const fileNames = Object.keys(unzipped)
+				const loaded = []
 
-				const waveTables = []
-
-				// TODO: multiple streams?
 				fileNames.forEach((fileName, index) => {
 					if (fileName !== "manifest.json") {
-						// Conversion to string and then JSON
 						const progress = index / fileNames.length
 						const file = unzipped[fileName]
 
@@ -341,19 +335,26 @@ export const loadWaveTableFromArchive = (waveTableArchiveURI, onProgress) =>
 							if (onProgress) {
 								onProgress(progress, fileName, waveTable)
 							}
-							waveTables.push(waveTableData)
+							loaded.push(waveTableData)
 						} catch (error) {
-							// likely a JSON parsing error
 							console.error("Error loading wave table", fileName, error)
 						}
 					}
 				})
 
-				resolve(waveTables)
+				resolve(loaded)
 			})
 		}
 		void execute().catch(reject)
 	})
+	waveTableArchiveCache.set(waveTableArchiveURI, pending)
+	pending.catch(() => {
+		if (waveTableArchiveCache.get(waveTableArchiveURI) === pending) {
+			waveTableArchiveCache.delete(waveTableArchiveURI)
+		}
+	})
+	return pending
+}
 
 export const addNoises = () => {
 	waveTables.set("White Noise", generateNoiseWave())

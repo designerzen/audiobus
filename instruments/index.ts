@@ -42,3 +42,25 @@ export {
 	getInstrumentCategories,
 	type InstrumentUIFactory
 } from "./instrument-factory-ui.ts"
+
+export { createSampleBankPlayer } from "./sample-bank-player.ts"
+export type {
+	SampleInterruptMode,
+	SampleBankEntry,
+	SampleBank,
+	SampleBankPlayerOptions,
+	SampleBankPlayer
+} from "./sample-bank-player.ts"
+
+export { createVoiceSynthDef } from "./super-collider/synthdef.ts"
+export type {
+	SynthDefEnvelope,
+	SynthDefOperator,
+	SynthDefNoise,
+	SynthDefFMPatch,
+	SynthDefWaveform
+} from "./super-collider/synthdef.ts"
+
+export * from "./oscillators/presets.ts"
+export * from "./general-midi-instruments.data.ts"
+export * from "./voice-engines/index.ts"

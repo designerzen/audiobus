@@ -18,18 +18,23 @@ import {
 import type { IAudioOutput } from "./outputs/output-interface.ts"
 
 export const CHORD_PLAY_MODE = "chord"
+export const STRUM_PLAY_MODE = "strum"
 export const ARPEGGIO_PLAY_MODE = ARPEGGIO_VARIATION
 export const HARP_PLAY_MODE = HARP_ARPEGGIO_VARIATION
 export const SINGLE_NOTE_PLAY_MODE = "single-note"
+export const DEFAULT_STRUM_SPREAD_MS = 22
+export const STRUM_UPSTROKE_VELOCITY_SCALE = 0.88
 
 export type PerformanceMode =
 	| typeof CHORD_PLAY_MODE
+	| typeof STRUM_PLAY_MODE
 	| typeof ARPEGGIO_PLAY_MODE
 	| typeof HARP_PLAY_MODE
 	| typeof SINGLE_NOTE_PLAY_MODE
 
 const PERFORMANCE_MODES: readonly string[] = [
 	CHORD_PLAY_MODE,
+	STRUM_PLAY_MODE,
 	ARPEGGIO_PLAY_MODE,
 	HARP_PLAY_MODE,
 	SINGLE_NOTE_PLAY_MODE
@@ -58,6 +63,8 @@ export interface ChordPerformerOptions {
 	arpeggiate?: boolean
 	/** Milliseconds an arpeggio note sounds before it is released; 0 holds it until the next step */
 	arpeggioGateMs?: number
+	/** Milliseconds between consecutive strings in strum mode. */
+	strumSpreadMs?: number
 	/** Replace the timers, e.g. to drive the gate from a test clock. Defaults to the global timers. */
 	timers?: ChordPerformerTimers
 	/** Called when an output throws or rejects; the performer carries on. Defaults to console.error. */
@@ -81,15 +88,20 @@ export class ChordPerformer {
 	arpeggioIndex = 0
 	arpeggioChordKey = ""
 	arpeggioGateMs = 0
+	strumSpreadMs = DEFAULT_STRUM_SPREAD_MS
+	strumDirection = 1
 
 	private readonly arpeggio = new Arpeggio()
 	private singleNote = false
+	private strum = false
 	private outputs: ChordPerformerOutput[]
 	/** Per output: note number to the MIDI velocity it was started with */
 	private held: Array<Map<number, number>>
 	private gateTimer: unknown = null
 	private gateToken = 0
 	private gateNote: number | null = null
+	private strumTimers: unknown[] = []
+	private strumToken = 0
 	private destroyed = false
 	private readonly timers: ChordPerformerTimers
 	private readonly onError: (error: unknown) => void
@@ -103,6 +115,9 @@ export class ChordPerformer {
 		this.timers = options.timers ?? GLOBAL_TIMERS
 		this.onError = options.onError ?? ((error) => console.error("ChordPerformer", error))
 		this.setArpeggioGate(options.arpeggioGateMs ?? 0)
+		if (options.strumSpreadMs !== undefined && Number.isFinite(options.strumSpreadMs)) {
+			this.strumSpreadMs = Math.max(0, options.strumSpreadMs)
+		}
 		if (options.performanceMode && options.performanceMode !== CHORD_PLAY_MODE) {
 			this.performanceMode = options.performanceMode
 		} else if (options.arpeggiate) {
@@ -149,15 +164,19 @@ export class ChordPerformer {
 		if (this.arpeggio.enabled) {
 			return this.arpeggio.variation
 		}
-		return this.singleNote ? SINGLE_NOTE_PLAY_MODE : CHORD_PLAY_MODE
+		if (this.singleNote) {
+			return SINGLE_NOTE_PLAY_MODE
+		}
+		return this.strum ? STRUM_PLAY_MODE : CHORD_PLAY_MODE
 	}
-	/** Changing the mode releases everything that is sounding and restarts the arpeggio. */
+	/** Changing the mode releases everything that is sounding and restarts the arpeggio/strum. */
 	set performanceMode(value: PerformanceMode) {
 		if (!PERFORMANCE_MODES.includes(value)) {
 			throw new RangeError(`Unknown performance mode "${value}"`)
 		}
 		this.singleNote = value === SINGLE_NOTE_PLAY_MODE
-		this.arpeggio.configure(this.singleNote ? false : value)
+		this.strum = value === STRUM_PLAY_MODE
+		this.arpeggio.configure(this.singleNote || this.strum ? false : value)
 		this.releaseAndReset()
 	}
 
@@ -169,9 +188,102 @@ export class ChordPerformer {
 	/** Configure the arpeggio or harp (variation, octaveSpan, clockStep). Releases sounding notes. */
 	configureArpeggio(config: ArpeggioSettings) {
 		this.singleNote = false
+		this.strum = false
 		const configured = this.arpeggio.configure(config)
 		this.releaseAndReset()
 		return configured
+	}
+
+	clearStrumTimers(): void {
+		for (const timer of this.strumTimers) {
+			this.timers.clearTimer(timer)
+		}
+		this.strumTimers = []
+		this.strumToken++
+	}
+
+	resetStrum(): void {
+		this.clearStrumTimers()
+		this.strumDirection = 1
+	}
+
+	getStrumStrings(chord: PerformerChord = []): Array<{ note: PerformerChordNote; stringIndex: number }> {
+		const unique = new Map<number, PerformerChordNote>()
+		for (const note of ChordPerformer.normaliseChord(chord)) {
+			if (!unique.has(note.noteNumber)) {
+				unique.set(note.noteNumber, note)
+			}
+		}
+		return [...unique.values()]
+			.sort((a, b) => a.noteNumber - b.noteNumber)
+			.map((note, stringIndex) => ({ note, stringIndex }))
+	}
+
+	/**
+	 * Strum a chord across outputs with alternating downstroke/upstroke direction,
+	 * spreading strings by `strumSpreadMs` and scaling upstroke velocity by 0.88.
+	 */
+	strumChord(
+		chord: PerformerChord,
+		velocity?: number,
+		{ retrigger = false }: { retrigger?: boolean } = {}
+	): number[] {
+		if (this.destroyed) {
+			return []
+		}
+		const strings = this.getStrumStrings(chord)
+		if (!strings.length) {
+			return []
+		}
+		this.clearStrumTimers()
+		if (!retrigger) {
+			this.strumDirection = 1
+		}
+		const direction = this.strumDirection
+		const ordered = direction < 0 ? [...strings].reverse() : strings
+		const token = this.strumToken
+		const velocityScale = direction < 0 ? STRUM_UPSTROKE_VELOCITY_SCALE : 1
+		const stepMs =
+			Number.isFinite(this.strumSpreadMs) && this.strumSpreadMs >= 0
+				? this.strumSpreadMs
+				: DEFAULT_STRUM_SPREAD_MS
+		this.strumDirection = -direction
+
+		const triggerString = ({
+			note,
+			stringIndex
+		}: {
+			note: PerformerChordNote
+			stringIndex: number
+		}) => {
+			const voiceIndex = stringIndex % this.outputs.length
+			const noteVelocity = Math.min(
+				1,
+				Math.max(0, this.getChordVelocity(note, velocity) * velocityScale)
+			)
+			if (retrigger && this.held[voiceIndex].has(note.noteNumber)) {
+				this.noteOff(note.noteNumber, 0, voiceIndex)
+			}
+			this.noteOn(note.noteNumber, noteVelocity, voiceIndex)
+		}
+
+		const planned: number[] = []
+		ordered.forEach((entry, stepIndex) => {
+			planned.push(entry.note.noteNumber)
+			const delayMs = Math.round(stepMs * stepIndex)
+			if (delayMs <= 0) {
+				triggerString(entry)
+			} else {
+				const timer = this.timers.setTimer(() => {
+					if (token !== this.strumToken) {
+						return
+					}
+					triggerString(entry)
+				}, delayMs)
+				this.strumTimers.push(timer)
+			}
+		})
+		return planned
 	}
 
 	getArpeggioTiming(bpm: unknown, options: ArpeggioTimingOptions = {}): ArpeggioTiming {
@@ -275,9 +387,13 @@ export class ChordPerformer {
 		if (!notes.length) {
 			return []
 		}
-		return this.arpeggio.enabled
-			? this.chordOnArpeggio(notes, velocity)
-			: this.chordOnSpread(notes, velocity)
+		if (this.arpeggio.enabled) {
+			return this.chordOnArpeggio(notes, velocity)
+		}
+		if (this.strum) {
+			return this.strumChord(notes, velocity, { retrigger: false })
+		}
+		return this.chordOnSpread(notes, velocity)
 	}
 
 	/**
@@ -286,6 +402,7 @@ export class ChordPerformer {
 	 * @returns the note numbers released
 	 */
 	chordOff(chord: PerformerChord, _velocity?: number): number[] {
+		this.clearStrumTimers()
 		const notes = ChordPerformer.normaliseChord(chord)
 		const numbers = new Set(notes.map((note) => note.noteNumber))
 		if (this.arpeggio.enabled) {
@@ -295,8 +412,8 @@ export class ChordPerformer {
 	}
 
 	/**
-	 * Strike the chord again: each note is released and started once more. As in
-	 * ChordInstrument this ignores the arpeggio and re-strikes the chord notes themselves.
+	 * Strike the chord again: each note is released and started once more.
+	 * In strum mode this re-strums with alternating direction.
 	 * @param velocity 0..1
 	 * @returns the note numbers struck
 	 */
@@ -305,6 +422,12 @@ export class ChordPerformer {
 			return []
 		}
 		const notes = ChordPerformer.normaliseChord(chord)
+		if (!notes.length) {
+			return []
+		}
+		if (this.strum) {
+			return this.strumChord(notes, velocity, { retrigger: true })
+		}
 		const struck: number[] = []
 		this.spread(notes).forEach(([outputIndex, note]) => {
 			this.noteOff(note.noteNumber, 0, outputIndex)
@@ -315,12 +438,13 @@ export class ChordPerformer {
 	}
 
 	/**
-	 * Release everything this performer started and cancel the arpeggio gate.
+	 * Release everything this performer started and cancel any pending arpeggio or strum timers.
 	 * The outputs' own allNotesOff is not called, so other users of a shared output are unaffected.
 	 * @returns the note numbers released
 	 */
 	allNotesOff(): number[] {
 		this.clearArpeggioGate()
+		this.clearStrumTimers()
 		const notes = this.activeNotes
 		this.held.forEach((held, index) => {
 			const sounding = [...held.keys()]
@@ -339,6 +463,7 @@ export class ChordPerformer {
 		this.outputs = next
 		this.held = next.map(() => new Map())
 		this.resetArpeggio()
+		this.resetStrum()
 	}
 
 	/** Release everything and stop for good: later calls do nothing and no timer remains. */
@@ -418,6 +543,7 @@ export class ChordPerformer {
 	private releaseAndReset(): void {
 		this.allNotesOff()
 		this.resetArpeggio()
+		this.resetStrum()
 	}
 
 	/** Run an output call so one failing output cannot stop the others from being released. */

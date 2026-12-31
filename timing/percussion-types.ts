@@ -166,6 +166,7 @@ export interface IDrumArranger {
 	getStep(): number
 	getStepsPerBar(): number
 	getBPM(): number
+	restart?(): void
 }
 
 export interface PercussionEnvelope {

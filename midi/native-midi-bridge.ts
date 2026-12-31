@@ -13,7 +13,7 @@ export interface NativeMidiBridge {
 	closeUmpInput(index: number): Promise<void>
 	openUmpOutput(index: number): Promise<void>
 	closeUmpOutput(index: number): Promise<void>
-	sendUmp(index: number, words: number[]): Promise<void>
+	sendUmp(index: number, words: number[], timestamp?: number): Promise<void>
 	onUmpInput(
 		callback: (index: number, words: number[], nativeTimestamp?: number) => void
 	): () => void
@@ -25,16 +25,30 @@ export interface EndpointMidiPort {
 	name?: string
 	manufacturer?: string
 }
+export interface EndpointMidiMessage {
+	endpointId: string
+	timestamp?: number
+	receivedAt?: number
+	words: number[]
+}
 export interface EndpointMidiBridge {
 	available: boolean
 	getPorts(): Promise<{ inputs?: EndpointMidiPort[]; outputs?: EndpointMidiPort[] }>
 	sendUMP(portId: string, words: number[], timestamp?: number): Promise<unknown>
-	onMessage(
-		callback: (message: { endpointId: string; timestamp?: number; words: number[] }) => void
-	): () => void
+	onMessage(callback: (message: EndpointMidiMessage) => void): () => void
 	onPortsChanged(
 		callback: (ports: { inputs?: EndpointMidiPort[]; outputs?: EndpointMidiPort[] }) => void
 	): () => void
+	/** Optional direct MessagePort fast-path bypassing main-process IPC for low-jitter UMP I/O. */
+	openPortChannel?(): Promise<MessagePort | null>
+}
+
+const normaliseArrivalTimestamp = (message: EndpointMidiMessage): number | undefined => {
+	if (typeof message.receivedAt === "number" && Number.isFinite(message.receivedAt)) {
+		const origin = typeof performance !== "undefined" ? performance.timeOrigin : 0
+		return message.receivedAt - origin
+	}
+	return message.timestamp
 }
 
 /**
@@ -78,8 +92,47 @@ export function createEndpointMidiBridge(endpoints: EndpointMidiBridge): NativeM
 		outputs.update(ports?.outputs)
 	}
 	let watching: (() => void) | undefined
+	let directPort: MessagePort | null = null
+	let directPortPromise: Promise<MessagePort | null> | null = null
+	const directListeners = new Set<(message: EndpointMidiMessage) => void>()
+
+	const ensureDirectPort = (): Promise<MessagePort | null> => {
+		if (directPort) {
+			return Promise.resolve(directPort)
+		}
+		if (directPortPromise) {
+			return directPortPromise
+		}
+		if (typeof endpoints.openPortChannel !== "function") {
+			return Promise.resolve(null)
+		}
+		directPortPromise = endpoints
+			.openPortChannel()
+			.then((port) => {
+				if (!port) {
+					return null
+				}
+				directPort = port
+				port.onmessage = (event: MessageEvent) => {
+					const data = event.data
+					if (data?.type === "midi:message" && data.endpointId && Array.isArray(data.words)) {
+						for (const listener of directListeners) {
+							listener(data as EndpointMidiMessage)
+						}
+					} else if (data?.type === "midi:ports-changed") {
+						update(data.ports)
+					}
+				}
+				port.start?.()
+				return port
+			})
+			.catch(() => null)
+		return directPortPromise
+	}
+
 	const refresh = async () => {
 		watching ??= endpoints.onPortsChanged(update)
+		void ensureDirectPort()
 		update(await endpoints.getPorts())
 	}
 	const opened = async (list: typeof inputs, index: number) => {
@@ -105,20 +158,43 @@ export function createEndpointMidiBridge(endpoints: EndpointMidiBridge): NativeM
 		closeUmpInput: async () => {},
 		openUmpOutput: (index) => opened(outputs, index),
 		closeUmpOutput: async () => {},
-		async sendUmp(index, words) {
+		async sendUmp(index, words, timestamp) {
 			const id = outputs.id(index)
 			if (id === undefined || !outputs.ports.has(id)) {
 				throw new Error(`MIDI output ${index} is not connected`)
 			}
-			await endpoints.sendUMP(id, [...words])
+			const packet = [...words]
+			if (directPort) {
+				directPort.postMessage({ type: "midi:send", portId: id, words: packet, timestamp })
+				return
+			}
+			if (timestamp !== undefined) {
+				await endpoints.sendUMP(id, packet, timestamp)
+			} else {
+				await endpoints.sendUMP(id, packet)
+			}
 		},
 		onUmpInput(callback) {
-			return endpoints.onMessage((message) => {
+			const dispatch = (message: EndpointMidiMessage) => {
 				const id = String(message.endpointId)
 				if (inputs.ports.has(id)) {
-					callback(inputs.index(id), [...message.words], message.timestamp)
+					callback(inputs.index(id), [...message.words], normaliseArrivalTimestamp(message))
 				}
+			}
+			if (typeof endpoints.openPortChannel === "function") {
+				directListeners.add(dispatch)
+				void ensureDirectPort()
+			}
+			const unsubscribeIpc = endpoints.onMessage((message) => {
+				if (directPort) {
+					return
+				}
+				dispatch(message)
 			})
+			return () => {
+				directListeners.delete(dispatch)
+				unsubscribeIpc()
+			}
 		}
 	}
 }

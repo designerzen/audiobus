@@ -20,12 +20,13 @@ self.onmessage = async ({ data }: MessageEvent<MagentaRequest>) => {
 		const scope = globalThis as typeof globalThis & { window?: unknown }
 		scope.window ??= globalThis
 		const { MusicRNN } = await import("@magenta/music/esm/music_rnn")
-		if (!model || checkpoint !== data.model) {
+		const targetCheckpoint =
+			data.checkpointUrl ||
+			`https://storage.googleapis.com/magentadata/js/checkpoints/music_rnn/${data.model}`
+		if (!model || checkpoint !== targetCheckpoint) {
 			model?.dispose()
-			checkpoint = data.model
-			model = new MusicRNN(
-				`https://storage.googleapis.com/magentadata/js/checkpoints/music_rnn/${checkpoint}`
-			)
+			checkpoint = targetCheckpoint
+			model = new MusicRNN(targetCheckpoint)
 			self.postMessage({
 				kind: MAGENTA_STATUS,
 				id: data.id,

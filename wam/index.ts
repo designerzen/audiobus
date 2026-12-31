@@ -9,4 +9,10 @@ export { default as OutputTB303 } from "../io/outputs/output-tb303"
 export { default as OutputWAM } from "../io/outputs/output-wam"
 export { WAM2Registry, WAM2_INSTRUMENTS, wam2OutputId } from "./registry"
 export type { WAM2PluginDescriptor } from "./registry"
-export { initializeHost, WAM_MIDI_EVENT, WAM_AUTOMATION_EVENT } from "./host"
+export {
+	initializeHost,
+	setWamHostInitializer,
+	WAM_MIDI_EVENT,
+	WAM_AUTOMATION_EVENT,
+	type WamHostInitializer
+} from "./host"

@@ -21,6 +21,170 @@ export const TUNING_MODE_NAMES = [
 	TUNING_MODE_LOCRIAN // Start from seventh degree
 ]
 
+export const SCALE_NAMES = {
+	english: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"],
+	french: ["Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"],
+	german: ["C", "Cis", "D", "Dis", "E", "F", "Fis", "G", "Gis", "A", "Ais", "H"],
+	spanish: ["Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"],
+	kanji: ["ド", "ド♯", "レ", "レ♯", "ミ", "ファ", "ファ♯", "ソ", "ソ♯", "ラ", "ラ♯", "シ"],
+	northIndian: [
+		"Sa",
+		"Re -",
+		"Re -",
+		"Re",
+		"G\u0101 -",
+		"G\u0101 -",
+		"G\u0101",
+		"M\u0101",
+		"M\u0101 +",
+		"M\u0101 +",
+		"P\u0101",
+		"Dh\u0101 -",
+		"Dh\u0101 -",
+		"Dh\u0101",
+		"N\u012b -",
+		"N\u012b -",
+		"N\u012b"
+	],
+	southIndian: [
+		"Sa",
+		"Ri -",
+		"Ri -",
+		"Ri",
+		"Ri +",
+		"G\u0101 -",
+		"G\u0101",
+		"M\u0101",
+		"M\u0101 +",
+		"M\u0101 +",
+		"Pa",
+		"Dh\u0101 -",
+		"Dh\u0101 -",
+		"Dha",
+		"Dha +",
+		"Ni -",
+		"Ni"
+	],
+	dutch: [
+		"C",
+		"Cis",
+		"Des",
+		"D",
+		"Dis",
+		"Es",
+		"E",
+		"F",
+		"Fis",
+		"Ges",
+		"G",
+		"Gis",
+		"As",
+		"A",
+		"Ais",
+		"Bes",
+		"B"
+	],
+	japanese: [
+		"Ha",
+		"Ei-ha",
+		"Hen-ni ",
+		"Ni",
+		"Ei-ni",
+		"Hen-ho",
+		"Ho",
+		"He",
+		"Ei-he",
+		"Hen-to",
+		"To",
+		"Ei-to",
+		"Hen-i",
+		"I",
+		"Ei-i",
+		"Hen-ro",
+		"Ro"
+	],
+	javanese: [
+		"Ji",
+		"Ji +",
+		"Ji + ",
+		"Ro",
+		"Ro +",
+		"Ro +",
+		"Lu",
+		"Pat",
+		"Pat +",
+		"Pat +",
+		"Ma",
+		"Ma +",
+		"Ma +",
+		"Nem",
+		"Nem +",
+		"Nem +",
+		"Pi"
+	],
+	byzantine: [
+		"Ni",
+		"Ni #",
+		"Pa b",
+		"Pa",
+		"Pa #",
+		"Vu b",
+		"Vu",
+		"Ga",
+		"Ga #",
+		"Di b",
+		"Di",
+		"Di #",
+		"Ke b",
+		"Ke",
+		"Ke #",
+		"Zo b",
+		"Zo"
+	],
+	solfege: ["Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"]
+} as const
+
+export const SOLFEGE_SCALE = ["Doe", "Ray", "Me", "Far", "Sew", "La", "Tea"] as const
+
+export const C_SCALE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const
+
+export const TUNING_MAJOR_NOMENCLATURE = ["i", "ii", "iii", "IV", "V", "vi", "viio"] as const
+export const TUNING_MINOR_NOMENCLATURE = ["i", "iio", "iii", "IV", "V", "vi", "vii"] as const
+
+export const getModeAsIntegerOffset = (mode: number | string): number =>
+	typeof mode === "number"
+		? mode
+		: Number.isNaN(parseInt(mode, 10))
+			? TUNING_MODE_NAMES.indexOf(mode.toLowerCase())
+			: parseInt(mode, 10)
+
+export const makeScaleMode = <T>(notesInScale: readonly T[], tuningModeIndex: number): T[] => {
+	const notes: T[] = []
+	for (let i = 0; i < notesInScale.length; i++) {
+		const scaleIndex = (i + tuningModeIndex) % notesInScale.length
+		notes.push(notesInScale[scaleIndex])
+	}
+	return notes
+}
+
+export const createScaleModeIntervalsFormula = (
+	parentScaleFormula: readonly number[],
+	mode: number | string
+): number[] => {
+	const modeFormula: number[] = []
+	const modeAsIndex = getModeAsIntegerOffset(mode)
+	if (modeAsIndex < 0) {
+		throw new Error(`Invalid tuning mode ${modeAsIndex}`)
+	}
+	for (let i = 0; i < parentScaleFormula.length; i++) {
+		const scaleIndex = (i + modeAsIndex) % parentScaleFormula.length
+		const modeInterval =
+			(parentScaleFormula[scaleIndex] - parentScaleFormula[modeAsIndex] + 12) % 12
+		modeFormula.push(modeInterval)
+	}
+	return modeFormula
+}
+
 /**
  * This should take the noteNumber provided and find the
  * closest note that exists in the provided scale

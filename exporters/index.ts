@@ -3,18 +3,44 @@
  * Export recordings to project, MIDI, notation and tracker formats
  */
 
-export { createDawProjectFromAudioEventRecording } from "./adapter-dawproject.ts"
+export {
+	createDawProjectFromAudioEventRecording,
+	createDawProjectFromSong,
+	createSessionDAWProject
+} from "./adapter-dawproject.ts"
+export type {
+	DawProjectExportOptions,
+	SessionExportEvent,
+	SessionExportManifest,
+	SessionDawProjectOptions
+} from "./adapter-dawproject.ts"
 export {
 	createMEDFileFromAudioEventRecording,
 	createAndDownloadMEDFile,
 	saveMEDToLocalFileSystem
 } from "./adapter-med-file.ts"
 export { createMIDIFileFromAudioEventRecording } from "./adapter-midi-file.ts"
+export {
+	vlq,
+	midiHeader,
+	tempoTrack,
+	encodeMIDITrack,
+	createMIDIFileFromEvents
+} from "./session-midi.ts"
+export type {
+	SessionMidiTempoEvent,
+	SessionMidiEvent,
+	SessionMidiOptions
+} from "./session-midi.ts"
 export { createMIDIMarkdownFromAudioEventRecording } from "./adapter-midi-markdown.ts"
 export {
 	createMusicXMLFromAudioEventRecording,
-	createMXLFromAudioEventRecording
+	createMusicXMLFromSong,
+	createSessionMusicXML,
+	createMXLFromAudioEventRecording,
+	createMXLFromSong
 } from "./adapter-musicxml.ts"
+export type { MusicXMLExportOptions, SessionMusicXMLOptions } from "./adapter-musicxml.ts"
 export {
 	createVexFlowHTMLFromAudioEventRecording,
 	renderVexFlowToContainer

@@ -483,6 +483,24 @@ export class DrumArranger implements IDrumArranger {
 		return clamp((audioTime - lastStepAt) / this.getStepDuration())
 	}
 
+	/** Reset back to the first step of the pattern, for when a transport starts again. */
+	restart(): void {
+		Object.assign(this.state, {
+			step: -1,
+			bar: 0,
+			phrase: -1,
+			lastTriggerAt: null,
+			needsPhrase: true,
+			fillUntilStep: -1,
+			rollUntilStep: -1,
+			lastFillPhrase: -8,
+			colourBar: -1,
+			techniqueStartedAtStep: 0,
+			lastParts: {}
+		})
+		this.beatSequenceCache.clear()
+	}
+
 	skipSteps(count: number): void {
 		this.state.step += Math.max(0, Math.floor(count))
 		this.state.needsPhrase = true

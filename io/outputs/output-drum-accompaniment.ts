@@ -7,7 +7,7 @@ import type { ControlDescriptor, ControlValue, UiDescriptor } from "control-surf
 import { subscribeControls } from "../component-ui"
 import type { IPercussionOutput } from "../../timing/percussion-types.ts"
 import type { AudioClockTick } from "../../timing/audio-clock-tick.ts"
-import { NOTE_ON, MIDI_STOP, PLAYBACK_STOP } from "../../commands/commands.ts"
+import { NOTE_ON, PITCH_BEND, MIDI_STOP, PLAYBACK_STOP } from "../../commands/commands.ts"
 import {
 	EVENT_CONFIGURATION_CHANGED,
 	EVENT_CONTROL_SCHEMA_CHANGED
@@ -71,6 +71,8 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 	private readonly player = new DrumBreakPlayer()
 	private connected = true
 	private playing = false
+	private pitchBendSemitones = 0
+	private aftertouchFillLatched = false
 	private gui?: DrumAccompanimentGui
 	get name(): string {
 		return "Drum Accompaniment"
@@ -265,9 +267,27 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 		)) {
 			this.percussion.trigger({
 				...hit,
+				tuningNote:
+					(hit.tuningNote ?? this.settings.tuningNote) + this.pitchBendSemitones,
 				lengthScale: (hit.lengthScale ?? 1) * this.settings.decay,
 				velocity: hit.velocity * (this.synth ? 1 : this.settings.volume)
 			})
+		}
+	}
+	pitchBend(amount: number, rangeSemitones = 2): void {
+		const clamped = Number.isFinite(amount) ? Math.max(-1, Math.min(1, amount)) : 0
+		this.pitchBendSemitones = clamped * rangeSemitones
+	}
+	/** High aftertouch (> 0.82) latches a fill request, matching PhotoSYNTH's DrumkitInstrument. */
+	aftertouch(pressure: number): void {
+		const clamped = Number.isFinite(pressure) ? Math.max(0, Math.min(1, pressure)) : 0
+		if (clamped > 0.82) {
+			if (!this.aftertouchFillLatched) {
+				this.aftertouchFillLatched = true
+				this.requestFill()
+			}
+		} else if (clamped < 0.55) {
+			this.aftertouchFillLatched = false
 		}
 	}
 	noteOn(_note: number, velocity = 100): void {
@@ -282,6 +302,9 @@ export default class OutputDrumAccompaniment extends EventTarget implements IAud
 	sendCommand(command: IAudioCommand): void {
 		if (command.type === NOTE_ON) {
 			this.noteOn(command.number, command.velocity)
+		} else if (command.type === PITCH_BEND) {
+			const bend = Number.isFinite(command.value) ? (command.value - 8192) / 8192 : 0
+			this.pitchBend(bend)
 		} else if (command.type === MIDI_STOP || command.type === PLAYBACK_STOP) {
 			this.stopClock()
 		}

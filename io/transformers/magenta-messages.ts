@@ -13,6 +13,8 @@ export interface MagentaRequest {
 	kind: typeof MAGENTA_GENERATE
 	id: number
 	model: string
+	/** Optional local/offline checkpoint URL overriding Google Cloud Storage. */
+	checkpointUrl?: string
 	notes: MelodyNote[]
 	totalQuantizedSteps: number
 	steps: number

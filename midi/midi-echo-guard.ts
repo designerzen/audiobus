@@ -1,8 +1,11 @@
 import { umpToMidiBytes } from "./ump-codec.ts"
+import { matchMidiDeviceProfile } from "../hardware/midi-devices/device-profiles.ts"
 
 // A device must not be sent back a message it played within this many milliseconds,
 // and a device with MIDI thru that returns a message sent to it is ignored for as long
 export const MIDI_ECHO_TIME = 150
+// How long after a device releases a note it still may not be sent that note
+export const MIDI_SOURCE_GUARD_TTL = 250
 // More identical messages to one device than this within the window is a feedback loop
 export const MIDI_REPEAT_WINDOW = 250
 export const MIDI_REPEAT_LIMIT = 24
@@ -18,12 +21,58 @@ export interface MidiSuppression {
 	data: number[]
 }
 
+export interface MidiHardwarePort {
+	id?: string
+	name?: string
+	manufacturer?: string
+}
+
 const normalise = (value: unknown): string =>
 	String(value ?? "")
 		.trim()
 		.toLowerCase()
 
 const names = (devices: unknown[]): string[] => [...new Set(devices.map(normalise).filter(Boolean))]
+
+// Windows and some drivers name the two halves "2- Device IN" and "Device OUT"
+export const getMidiHardwareName = (port: MidiHardwarePort | string | null | undefined): string => {
+	const raw = typeof port === "string" ? port : port?.name
+	return normalise(raw)
+		.replace(/^\d+-\s*/, "")
+		.replace(/\b(in|out|input|output|midiin\d*|midiout\d*)\b/g, "")
+		.replace(/[\s()[\]-]+/g, " ")
+		.trim()
+}
+
+/**
+ * Determine whether two MIDI ports belong to the same physical device,
+ * accounting for Windows numeric prefixes, IN/OUT suffixes, manufacturers, and profiles.
+ */
+export const isSameMIDIHardware = (
+	input: MidiHardwarePort | null | undefined,
+	output: MidiHardwarePort | null | undefined
+): boolean => {
+	if (!input || !output) {
+		return false
+	}
+	if (input === output || (input.id && input.id === output.id)) {
+		return true
+	}
+	const inputProfile = matchMidiDeviceProfile(input)
+	const outputProfile = matchMidiDeviceProfile(output)
+	if (inputProfile && outputProfile) {
+		return inputProfile === outputProfile
+	}
+	const name = getMidiHardwareName(input)
+	if (!name || name !== getMidiHardwareName(output)) {
+		return false
+	}
+	const inputManufacturer = normalise(input.manufacturer)
+	const outputManufacturer = normalise(output.manufacturer)
+	return (
+		!inputManufacturer || !outputManufacturer || inputManufacturer === outputManufacturer
+	)
+}
 
 const isPanic = (data: ArrayLike<number>): boolean =>
 	data[0] >> 4 === 11 && (data[1] === 120 || data[1] === 123)
@@ -56,6 +105,7 @@ function signature(data: ArrayLike<number>): string | undefined {
  */
 export class MidiEchoGuard extends EventTarget {
 	echoTime = MIDI_ECHO_TIME
+	sourceGuardTtl = MIDI_SOURCE_GUARD_TTL
 	repeatWindow = MIDI_REPEAT_WINDOW
 	repeatLimit = MIDI_REPEAT_LIMIT
 	panicRepeatLimit = MIDI_PANIC_REPEAT_LIMIT
@@ -63,6 +113,77 @@ export class MidiEchoGuard extends EventTarget {
 	#sent = new Map<string, Map<string, number>>()
 	#played = new Map<string, Map<string, number>>()
 	#repeats = new Map<string, { count: number; start: number }>()
+	// Keyed by hardware/device identifier -> Map<noteNumber, null (held) | releaseTimeMs>
+	#heldNotes = new Map<string, Map<number, number | null>>()
+
+	/** Remember a note an input device played so it is never sent back while held or just released. */
+	recordInputNote(
+		devices: unknown[],
+		note: number,
+		isNoteOn: boolean,
+		deviceEchoes = true
+	): void {
+		if (!deviceEchoes && isNoteOn) {
+			return
+		}
+		const keys = this.hardwareKeys(devices)
+		const releasedAt = isNoteOn ? null : this.now()
+		for (const key of keys) {
+			let notes = this.#heldNotes.get(key)
+			if (!notes) {
+				notes = new Map()
+				this.#heldNotes.set(key, notes)
+			}
+			notes.set(note, releasedAt)
+		}
+	}
+
+	forgetInputNotes(devices: unknown[]): void {
+		for (const key of this.hardwareKeys(devices)) {
+			this.#heldNotes.delete(key)
+		}
+	}
+
+	isNoteHeldByInput(devices: unknown[], note: number): boolean {
+		if (!this.#heldNotes.size) {
+			return false
+		}
+		const now = this.now()
+		const keys = this.hardwareKeys(devices)
+		for (const key of keys) {
+			const notes = this.#heldNotes.get(key)
+			if (!notes || !notes.has(note)) {
+				continue
+			}
+			const releasedAt = notes.get(note)
+			if (releasedAt !== null && releasedAt !== undefined && now - releasedAt > this.sourceGuardTtl) {
+				notes.delete(note)
+				continue
+			}
+			return true
+		}
+		return false
+	}
+
+	/** Filter out notes currently held (or just released) by a MIDI input on the same hardware. */
+	combOutputNotes(devices: unknown[], notes: readonly number[]): number[] {
+		return notes.filter((note) => !this.isNoteHeldByInput(devices, note))
+	}
+
+	private hardwareKeys(devices: unknown[]): string[] {
+		const out = new Set<string>()
+		for (const device of devices) {
+			const raw = normalise(device)
+			if (raw) {
+				out.add(raw)
+			}
+			const hw = getMidiHardwareName(typeof device === "string" ? device : undefined)
+			if (hw) {
+				out.add(hw)
+			}
+		}
+		return [...out]
+	}
 
 	/** Whether a message may go to a device, remembering it when it may so its echo is recognised */
 	allowOutput(devices: unknown[], data: ArrayLike<number>): boolean {
@@ -72,6 +193,15 @@ export class MidiEchoGuard extends EventTarget {
 		}
 		const ids = names(devices),
 			now = this.now()
+		const kind = data[0] >> 4
+		if (
+			(kind === 8 || kind === 9) &&
+			Number.isInteger(data[1]) &&
+			this.isNoteHeldByInput(devices, data[1])
+		) {
+			this.suppressed("echo", ids[0], data)
+			return false
+		}
 		if (this.recent(this.#played.get(sign), ids, now)) {
 			this.suppressed("echo", ids[0], data)
 			return false
@@ -150,6 +280,7 @@ export class MidiEchoGuard extends EventTarget {
 		this.#sent.clear()
 		this.#played.clear()
 		this.#repeats.clear()
+		this.#heldNotes.clear()
 	}
 }
 
