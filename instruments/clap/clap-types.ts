@@ -19,6 +19,8 @@ export interface CLAPPatch {
 	version?: string
 	factory?: string // Factory ID within the plugin
 	features?: string[]
+	/** Parameter values to load with, by id, where the plugin's own default does not suit this host */
+	defaultParameters?: Record<string, number>
 	title?: string
 	type?: DeviceClassification["type"]
 	subtype?: DeviceClassification["subtype"]

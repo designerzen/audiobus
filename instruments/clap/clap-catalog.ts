@@ -807,6 +807,8 @@ export const CLAP_PATCHES: CLAPPatch[] = [
 		description: "OpenRB-338 acid bass synth with a pattern sequencer and MIDI note input.",
 		url: "/webclap/plugins/open-webclap-openrb-bass.wclap.tar.gz",
 		factory: "studio.opendaw.openrb.bass",
+		// Play: Notes. Its default, Pattern, ignores notes and waits for a transport this host does not send.
+		defaultParameters: { "8": 0 },
 		features: ["instrument", "synthesizer", "stereo", "opendaw:device-panel"],
 		category: "Synthesizers",
 		title: "OpenRB 303 — pingw33n WebCLAP",

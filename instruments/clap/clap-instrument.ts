@@ -119,10 +119,10 @@ export default class CLAPInstrument extends EventTarget implements IAudioOutput 
 		}
 		let remove: (() => void) | undefined
 		try {
-			if (patch.id === this.options.defaultPatchId) {
-				for (const [id, value] of Object.entries(this.options.parameters ?? {})) {
-					await next.setParam(Number(id), value)
-				}
+			const saved =
+				patch.id === this.options.defaultPatchId ? this.options.parameters : undefined
+			for (const [id, value] of Object.entries({ ...patch.defaultParameters, ...saved })) {
+				await next.setParam(Number(id), value)
 			}
 			if (generation !== this.generation) {
 				await next.destroy()
