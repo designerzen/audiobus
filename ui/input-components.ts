@@ -79,7 +79,7 @@ export const UI_INPUT_COMPONENTS = {
 		description:
 			"Play in the air with a Leap Motion, the camera or a pointer: theremin glides, scales, chords, arpeggios and strums over 2D and 3D surfaces",
 		subtype: "gesture",
-		load: () => import("theremid/source")
+		load: () => import("./load-theremid.ts").then(({ loadTheremid }) => loadTheremid())
 	},
 	[INPUT_TYPES.PIANO_ROLL]: {
 		tag: "piano-roll",

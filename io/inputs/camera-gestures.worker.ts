@@ -1,22 +1,14 @@
-import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision"
+import { HandLandmarker } from "@mediapipe/tasks-vision"
 import { EVENT_MESSAGE } from "../../events/event-constants"
+import { HAND_MODEL_PATH, WORKER_WASM_FILES } from "./mediapipe-files"
 
 let detector: HandLandmarker | undefined
 self.addEventListener(EVENT_MESSAGE, async (event: MessageEvent) => {
 	const { type, bitmap, timestamp } = event.data
 	try {
 		if (type === "init") {
-			const files = await FilesetResolver.forVisionTasks(
-				"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.0/wasm",
-				// Module workers import the loader as ESM. The classic loader's factory
-				// stays module-local and causes "ModuleFactory not set" during startup.
-				true
-			)
-			detector = await HandLandmarker.createFromOptions(files, {
-				baseOptions: {
-					modelAssetPath:
-						"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
-				},
+			detector = await HandLandmarker.createFromOptions(WORKER_WASM_FILES, {
+				baseOptions: { modelAssetPath: HAND_MODEL_PATH },
 				runningMode: "VIDEO",
 				numHands: 1
 			})
