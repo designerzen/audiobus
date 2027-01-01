@@ -75,6 +75,8 @@ const loadSupportingLibrary = async (type: string) => {
 			return await import("./inputs/input-osc")
 		case INPUT_TYPES.MIDI_FILE:
 			return await import("./inputs/input-midi-file")
+		case INPUT_TYPES.SONG_CHORDS:
+			return await import("./inputs/input-song-chords")
 		case INPUT_TYPES.KEYBOARD:
 			return await import("./inputs/input-keyboard.ts")
 		case INPUT_TYPES.GAMEPAD:
@@ -227,6 +229,11 @@ export const INPUT_FACTORIES: InputFactory[] = [
 		...INPUT_DEFINITIONS[INPUT_TYPES.MIDI_FILE],
 		...requiring(),
 		create: (options) => createInput(INPUT_TYPES.MIDI_FILE, options)
+	},
+	{
+		...INPUT_DEFINITIONS[INPUT_TYPES.SONG_CHORDS],
+		...requiring("webAudio", "workers", "webAssembly"),
+		create: (options) => createInput(INPUT_TYPES.SONG_CHORDS, options)
 	},
 	...Object.entries(MIDI_DEVICE_PROFILES).map(
 		([id, profile]): InputFactory => ({

@@ -55,7 +55,7 @@ function post(message: EssentiaRequest, transfer: Transferable[]): void {
 	worker.postMessage(message, transfer)
 }
 
-async function resample(buffer: AudioBuffer, maxSeconds: number): Promise<Float32Array[]> {
+export async function resample(buffer: AudioBuffer, maxSeconds: number): Promise<Float32Array[]> {
 	const duration = Math.min(buffer.duration, maxSeconds)
 	if (buffer.sampleRate === ANALYSIS_SAMPLE_RATE) {
 		const length = Math.round(duration * ANALYSIS_SAMPLE_RATE)

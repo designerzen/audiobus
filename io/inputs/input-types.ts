@@ -8,6 +8,7 @@ export const CHANNEL_TRIGGER = "channel-trigger" as const
 export const SCALE_EXPLORER = "scale-explorer" as const
 export const COMPOSER = "composer" as const
 export const MIDI_FILE = "midi-file" as const
+export const SONG_CHORDS = "song-chords" as const
 export const STEP_SEQUENCER = "step-sequencer" as const
 export const PADS = "pads" as const
 export const COSMO_DOTS = "cosmo-dots" as const
@@ -63,6 +64,7 @@ export type InputId =
 	| typeof EVENT_LOOP
 	| typeof OSC
 	| typeof SESSION_PROGRESSION
+	| typeof SONG_CHORDS
 	| typeof DAW_HARMONY
 	| typeof FLEX_DATA_HARMONY
 	| typeof KEYBOARD

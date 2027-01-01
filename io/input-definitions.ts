@@ -384,6 +384,21 @@ export const INPUT_DEFINITIONS: Record<string, InputDefinition> = {
 		icon: "/icons/input-microphone-pitch.svg",
 		category: "Audio"
 	},
+	[INPUT_TYPES.SONG_CHORDS]: {
+		id: INPUT_TYPES.SONG_CHORDS,
+		type: "audio",
+		subtype: "pitch",
+		name: "Song Chords",
+		description: "Find the chords of a song and play them in time, using the ChordMini model",
+		attribution: {
+			author: "Nghia Phan, Rong Jin, Gang Liu and Xiao Dong",
+			sourceUrl: "https://github.com/ptnghia-j/ChordMiniApp",
+			license: "MIT",
+			licenseUrls: ["https://github.com/ptnghia-j/ChordMini/blob/main/LICENSE"]
+		},
+		icon: "/icons/transformer-midi-file-player.svg",
+		category: "Audio"
+	},
 	[INPUT_TYPES.MICROPHONE_CHORDS]: {
 		id: INPUT_TYPES.MICROPHONE_CHORDS,
 		type: "audio",
