@@ -4,13 +4,15 @@ import { createMoogGui, destroyMoogGui } from "./gui"
 
 const modules = new WeakMap<AudioContext, Promise<void>>()
 export async function createMoogPlugin(groupId: string, context: AudioContext) {
-	const base = "https://cdn.jsdelivr.net/npm/@webaudiomodules/sdk@0.0.12/src/"
-	const [{ default: WebAudioModule }, { default: WamNode }, { default: addFunctionModule }] =
-		await Promise.all([
-			import(/* @vite-ignore */ `${base}WebAudioModule.js`),
-			import(/* @vite-ignore */ `${base}WamNode.js`),
-			import(/* @vite-ignore */ `${base}addFunctionModule.js`)
-		])
+	// Imported on demand: WamNode extends AudioWorkletNode, which only browsers have.
+	const [webAudioModule, wamNode, { default: addFunctionModule }] = await Promise.all([
+		import("@webaudiomodules/sdk/src/WebAudioModule.js"),
+		import("@webaudiomodules/sdk/src/WamNode.js"),
+		import("@webaudiomodules/sdk/src/addFunctionModule.js")
+	])
+	// The SDK's type declarations need `@webaudiomodules/api`, which it does not install.
+	const WebAudioModule: any = webAudioModule.default
+	const WamNode: any = wamNode.default
 	let loading = modules.get(context)
 	if (!loading) {
 		loading = (async () => {

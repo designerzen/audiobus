@@ -2,7 +2,13 @@ import OutputWAM2 from "./output-wam2"
 import OutputYoshimi from "./output-yoshimi"
 import type { WAM2PluginDescriptor } from "../../wam/registry"
 
-const DX7_BASE = "https://cdn.jsdelivr.net/gh/webaudiomodules/webdx7@master/dist/"
+// The processor needs the WASM binary, its loader and the base class, loaded in this order.
+const DX7_MODULES = [
+	new URL("../../wam/dx7/dx7.wasm.js", import.meta.url).href,
+	new URL("../../wam/dx7/dx7.js", import.meta.url).href,
+	new URL("../../wam/dx7/wam-processor.js", import.meta.url).href,
+	new URL("../../wam/dx7/dx7-awp.js", import.meta.url).href
+]
 export const LEGACY_WAM_PLUGINS: WAM2PluginDescriptor[] = [
 	{
 		identifier: "wam.yoshimi",
@@ -58,13 +64,8 @@ export default class OutputWAM extends OutputWAM2 {
 		let loading = dx7Worklets.get(this.context)
 		if (!loading) {
 			loading = (async () => {
-				for (const path of [
-					"dx7/wasm/dx7.wasm.js",
-					"dx7/wasm/dx7.js",
-					"wamsdk/wam-processor.js",
-					"dx7/dx7-awp.js"
-				]) {
-					await this.context.audioWorklet.addModule(DX7_BASE + path)
+				for (const url of DX7_MODULES) {
+					await this.context.audioWorklet.addModule(url)
 				}
 			})()
 			dx7Worklets.set(this.context, loading)

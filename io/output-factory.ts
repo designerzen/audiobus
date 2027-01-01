@@ -229,7 +229,13 @@ const createOutput = async (type: string, options?: Record<string, any>): Promis
 		if (!options?.audioContext) {
 			throw new Error(`${type} output requires audioContext in options`)
 		}
-		return new Class(options.audioContext, options.mixer)
+		const output = new Class(options.audioContext, options.mixer)
+		// Load in the background, as WAM2 does: these have no Start button, so without this
+		// they stay silent until something shows their panel.
+		output.connect().catch((error: unknown) => {
+			console.warn(`Failed to connect ${output.name}:`, error)
+		})
+		return output
 	} else if (type === OUTPUT_TYPES.YOSHIMI) {
 		if (!options?.audioContext) {
 			throw new Error("YOSHIMI output requires audioContext in options")
