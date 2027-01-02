@@ -4,6 +4,36 @@ import { NOTE_ON, NOTE_OFF, CONTROL_CHANGE, PROGRAM_CHANGE, PITCH_BEND } from ".
 import type { IAudioCommand } from "../commands/audio-command-interface"
 import { parseLilyPond } from "../formats/lilypond"
 import { songMIDI } from "../formats/song-midi"
+import { midiLyrics, type LyricsTrack, type MelodyPart } from "../formats/lyrics"
+
+const lyricsOf = new WeakMap<Midi, LyricsTrack>()
+
+/** Read the lyrics a MIDI file sings along to (a .kar file's words) and keep them with it. */
+export function readMidiFileLyrics(
+	midi: Midi,
+	bytes: ArrayBuffer | Uint8Array
+): LyricsTrack | undefined {
+	const track = midiLyrics(bytes, (ticks) => midi.header.ticksToSeconds(ticks))
+	if (track) {
+		lyricsOf.set(midi, track)
+	}
+	return track
+}
+
+/** The lyrics a loaded MIDI file carries, if it has any. */
+export const midiFileLyrics = (midi: Midi): LyricsTrack | undefined => lyricsOf.get(midi)
+
+/** Each track's notes, for finding the tune that words are sung to. */
+export const midiParts = (midi: Midi): MelodyPart[] =>
+	midi.tracks.map((track) => ({
+		name: track.name,
+		drums: track.channel === 9 || track.instrument.percussion,
+		notes: track.notes.map((note) => ({
+			start: note.time,
+			end: note.time + note.duration,
+			pitch: note.midi
+		}))
+	}))
 
 export interface SongEvent {
 	at: number
@@ -116,6 +146,9 @@ export async function loadMidi(url: string): Promise<Midi> {
 				).song
 			)
 		: new Midi(buffer)
+	if (!isLilyPond) {
+		readMidiFileLyrics(midi, bytes)
+	}
 	if (!midi.tracks.some((track) => track.notes.length)) {
 		throw new Error("MIDI file contains no playable notes")
 	}

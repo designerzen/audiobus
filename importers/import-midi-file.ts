@@ -3,6 +3,7 @@ import { Midi } from "@tonejs/midi"
 import type { IAudioCommand } from "../commands/audio-command-interface"
 import { NOTE_OFF, NOTE_ON } from "../commands/commands"
 import AudioCommand from "../commands/audio-command"
+import { midiLyrics } from "../formats/lyrics"
 
 export const importMIDIFile = async (file: File) => {
 	const arrayBuffer = await file.arrayBuffer()
@@ -64,6 +65,8 @@ export function importMIDIBytes(arrayBuffer: ArrayBuffer, fileName: string) {
 	return {
 		commands,
 		noteCount,
-		song: songFromMIDI(midi, fileName)
+		song: songFromMIDI(midi, fileName),
+		// a karaoke file's words, sung along with its notes
+		lyrics: midiLyrics(arrayBuffer, (ticks) => midi.header.ticksToSeconds(ticks))
 	}
 }

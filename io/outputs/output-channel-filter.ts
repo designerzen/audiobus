@@ -1,5 +1,6 @@
 import { EVENT_CHECKED_CHANGE, EVENT_CONFIGURATION_CHANGED } from "../../events/event-constants"
 import { gadgetChoice as choice } from "../device-controls"
+import { LYRIC } from "../../commands/commands"
 import type { IAudioCommand } from "../../commands/audio-command-interface"
 import type { IAudioOutput } from "./output-interface"
 
@@ -22,8 +23,9 @@ export function outputReceiveChannels(output: object): number[] | undefined {
 }
 export function acceptsOutputChannel(output: object, command: IAudioCommand): boolean {
 	const channels = outputReceiveChannels(output)
-	// Realtime/system messages are channel-less; legacy commands default to channel one.
+	// Realtime/system messages and lyrics are channel-less; legacy commands default to channel one.
 	if (
+		command.type === LYRIC ||
 		(command.raw?.[0] ?? 0) >= 0xf0 ||
 		(command.ump && ![2, 4].includes(command.ump[0] >>> 28))
 	) {

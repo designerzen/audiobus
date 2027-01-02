@@ -29,3 +29,5 @@ export const MIDI_STOP = "midiStop"
 // MIDI 2 per-note expression: number is the note, value uses MIDI 1 ranges.
 export const PER_NOTE_PITCH_BEND = "perNotePitchBend"
 export const PER_NOTE_CONTROLLER = "perNoteController"
+// A sung syllable from a song's lyrics: `text` is the syllable, `lyric` the song and where it is.
+export const LYRIC = "lyric"

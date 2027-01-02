@@ -38,6 +38,8 @@ export interface IAudioCommand {
 	raw: Uint8Array
 	// Preserve native UMP precision alongside the MIDI 1-compatible command fields.
 	ump?: number[]
+	// A lyric command's song and the syllable it lights (formats/lyrics).
+	lyric?: import("../formats/lyrics").LyricCue
 	/** Zero-based UMP group. Byte MIDI occupies group zero. */
 	midiGroup?: number
 	umpOriginal?: {

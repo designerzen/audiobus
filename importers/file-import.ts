@@ -4,6 +4,7 @@ import { TRACKER_EXTENSIONS, importTrackerFile } from "./import-tracker-file"
 import { importMIDIFile } from "./import-midi-file"
 import { parseMusicJSON } from "../formats/project-time"
 import type { IAudioCommand } from "../commands/audio-command-interface"
+import type { LyricsTrack } from "../formats/lyrics"
 
 export const FILE_IMPORT_FORMATS = [
 	{
@@ -100,6 +101,12 @@ export const FILE_IMPORT_FORMATS = [
 		extensions: ["zip", "wam", "wam2"]
 	},
 	{
+		id: "lyrics",
+		label: "Lyrics (LRC, SRT, WebVTT or plain text)",
+		kind: "lyrics",
+		extensions: ["lrc", "srt", "vtt", "txt"]
+	},
+	{
 		id: "soundfont",
 		label: "SoundFont or MIDI.js soundfont",
 		kind: "soundfont",
@@ -171,6 +178,10 @@ export async function detectImportFile(file: File): Promise<DetectedImportFile> 
 	}
 	const extension = file.name.toLowerCase().split(".").pop() ?? ""
 	const found = (id: ImportFormatId): DetectedImportFile => ({ format: byId(id) })
+	// Words, not notes: read by the song they are sung to
+	if (suffix?.kind === "lyrics") {
+		return { format: suffix }
+	}
 	if (at(0, 4) === "MThd") {
 		return found("midi")
 	}
@@ -375,7 +386,13 @@ export async function detectImportFile(file: File): Promise<DetectedImportFile> 
 async function readMusicalFile(
 	file: File,
 	id?: ImportFormatId
-): Promise<{ commands: IAudioCommand[]; noteCount: number; song?: SongSource }> {
+): Promise<{
+	commands: IAudioCommand[]
+	noteCount: number
+	song?: SongSource
+	/** Words sung along with the notes, as a karaoke MIDI file carries them */
+	lyrics?: LyricsTrack
+}> {
 	id ??= (await detectImportFile(file)).format.id
 	switch (id) {
 		case "midi":
